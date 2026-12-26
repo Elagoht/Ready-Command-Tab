@@ -8,6 +8,13 @@ final class WindowCapture {
     private(set) var cache = ThumbnailCache<CGImage>(byteLimit: 20 * 1024 * 1024)
     var onImage: (CGWindowID, CGImage) -> Void = { _, _ in }
     private var task: Task<Void, Never>?
+    /// The system's capture service can take many seconds to answer, and cancelling does not end such a call.
+    private var flight = SingleFlight<Request>(timeout: 10)
+
+    private nonisolated struct Request {
+        let ids: [CGWindowID]
+        let size: CGSize
+    }
 
     static var isAllowed: Bool { CGPreflightScreenCaptureAccess() }
 
@@ -16,19 +23,32 @@ final class WindowCapture {
         cancel()
         guard Self.isAllowed, !ids.isEmpty else { return }
         let ordered = ids.filter { $0 == selected } + ids.filter { $0 != selected }
-        task = Task { [weak self] in
-            for await (id, image) in Self.images(of: ordered, size: size) {
-                guard let self else { return }
-                self.cache.insert(image, for: id, bytes: image.bytesPerRow * image.height)
-                self.onImage(id, image)
-            }
-        }
+        begin(flight.submit(Request(ids: ordered, size: size), at: ProcessInfo.processInfo.systemUptime))
     }
 
-    /// Stops captures that have not started. One already running ends by itself within moments.
+    /// Stops captures that have not started. One already running ends by itself, usually within moments.
     func cancel() {
         task?.cancel()
         task = nil
+        flight.dropWaiting()
+    }
+
+    private func begin(_ run: SingleFlight<Request>.Run?) {
+        guard let run else { return }
+        task = Task.detached(priority: .userInitiated) {
+            await Self.captureAll(run.request) { await self.received($1, for: $0) }
+            await self.ended(run.id)
+        }
+    }
+
+    private func received(_ image: CGImage, for id: CGWindowID) {
+        guard !Task.isCancelled else { return }
+        cache.insert(image, for: id, bytes: image.bytesPerRow * image.height)
+        onImage(id, image)
+    }
+
+    private func ended(_ id: Int) {
+        begin(flight.finish(id, at: ProcessInfo.processInfo.systemUptime))
     }
 
     func forget(_ id: CGWindowID) {
@@ -40,26 +60,21 @@ final class WindowCapture {
         let window: SCWindow
     }
 
-    private nonisolated static func images(of ids: [CGWindowID], size: CGSize) -> AsyncStream<(CGWindowID, CGImage)> {
-        AsyncStream { continuation in
-            let work = Task.detached(priority: .userInitiated) {
-                defer { continuation.finish() }
-                guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return }
-                let windows = Dictionary(content.windows.map { ($0.windowID, Target(window: $0)) }, uniquingKeysWith: { first, _ in first })
-                var waiting = ids.compactMap { windows[$0] }[...]
-                await withTaskGroup(of: Void.self) { group in
-                    func startNext() {
-                        guard !Task.isCancelled, let target = waiting.popFirst() else { return }
-                        group.addTask {
-                            guard !Task.isCancelled, let image = await capture(target, size) else { return }
-                            continuation.yield((target.window.windowID, image))
-                        }
-                    }
-                    for _ in 0..<4 { startNext() }
-                    while await group.next() != nil { startNext() }
+    /// Returns only when every call to the system has ended.
+    private nonisolated static func captureAll(_ request: Request, deliver: @escaping @Sendable (CGWindowID, CGImage) async -> Void) async {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return }
+        let windows = Dictionary(content.windows.map { ($0.windowID, Target(window: $0)) }, uniquingKeysWith: { first, _ in first })
+        var waiting = request.ids.compactMap { windows[$0] }[...]
+        await withTaskGroup(of: Void.self) { group in
+            func startNext() {
+                guard !Task.isCancelled, let target = waiting.popFirst() else { return }
+                group.addTask {
+                    guard !Task.isCancelled, let image = await capture(target, request.size) else { return }
+                    await deliver(target.window.windowID, image)
                 }
             }
-            continuation.onTermination = { _ in work.cancel() }
+            for _ in 0..<4 { startNext() }
+            while await group.next() != nil { startNext() }
         }
     }
 

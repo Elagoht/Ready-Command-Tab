@@ -119,6 +119,12 @@ Değişiklikler anında uygulanır, `UserDefaults`'ta saklanır. Menü çubuğu 
 3. Liquid Glass, 50 ms ve 50 MB sınırlarına sığıyor mu? Sığmazsa hız önceliklidir, `NSVisualEffectView` kullanılır.
 4. Tam yakalama anında gelen bildirim görünüyor mu? Görünmüyorsa geliştirme durur, sonuç kullanıcıya getirilir: seçenekler daha seyrek yakalama ya da bu kısa aralığı kabul etmektir.
 
+Sonuçlar (2026-12-26, macOS 27.0.1, atılacak deneme koduyla):
+1. Geçti. `CGEventTap` `Cmd+Tab`'ı yuttu, süreç `kill -9` ile ölünce sistem davranışı geri geldi. Yedeğe gerek yok.
+2. Geçti. Başka masaüstündeki pencere listelendi, öne getirildi, geri dönüldü. AX'in normal listesi bu pencereleri vermiyor, uzak belirteç (remote token) gerekiyor.
+3. Geçti. Deneme cam paneli: ilk açılış 45 ms, p95 15,8 ms, 17 MB. Gerçek panelde yeniden ölçülecek.
+4. Geçti. Yakalama sürerken gönderilen 10 bildirimin 10'u göründü.
+
 ## Doğrulama
 - Birim test: sıralama, filtreler, penceresiz uygulama seçenekleri, seçim hareketi, önbellek sınırı, kısayol eşleme.
 - Bu Mac'te elle: üç kısayol, masaüstleri arası geçiş, simge durumu, bildirimin panel kullanımından sonra görünmesi, panel kapalıyken göstergenin hiç yanmaması, Teams paylaşımında bildirimin gizlenmesi.

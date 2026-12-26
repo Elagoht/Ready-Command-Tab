@@ -1,0 +1,51 @@
+import AppKit
+import CommandTabCore
+
+/// Brings the chosen item to the front.
+struct Activator {
+    let tracker: WindowTracker
+
+    func activate(_ item: Item, mode: Mode) {
+        switch item {
+        case .window(let window): activate(window)
+        case .app(let app): mode == .apps ? activateAll(app) : reopen(app.pid)
+        }
+    }
+
+    private func activate(_ window: WindowInfo) {
+        guard let running = tracker.running(window.pid), let element = tracker.element(of: window.id) else { return }
+        tracker.markFocused(pid: window.pid, window: window.id)
+        if running.isHidden { running.unhide() }
+        let wasBroughtForward = PrivateAPI.bringForward(pid: window.pid, window: window.id)
+        if !wasBroughtForward { running.activate() }
+        let isMinimized = window.isMinimized
+        tracker.perform(on: window.pid) {
+            if isMinimized { element.set(kAXMinimizedAttribute, false) }
+            element.raise()
+            element.set(kAXMainAttribute, true)
+        }
+    }
+
+    private func activateAll(_ app: AppInfo) {
+        guard let running = tracker.running(app.pid) else { return }
+        let windows = tracker.snapshot().windows.filter { $0.pid == app.pid }.sorted { $0.lastFocus > $1.lastFocus }
+        guard let latest = windows.first else { return reopen(app.pid) }
+        if windows.allSatisfy(\.isMinimized) { return activate(latest) }
+        tracker.markFocused(pid: app.pid, window: nil)
+        if running.isHidden { running.unhide() }
+        if !PrivateAPI.bringForward(pid: app.pid, window: nil) { running.activate(options: .activateAllWindows) }
+    }
+
+    /// Same as clicking the app in the Dock: asks it to open a window.
+    private func reopen(_ pid: pid_t) {
+        guard let running = tracker.running(pid) else { return }
+        tracker.markFocused(pid: pid, window: nil)
+        guard let url = running.bundleURL else {
+            running.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+    }
+}

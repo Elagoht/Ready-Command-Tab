@@ -8,6 +8,7 @@ import Testing
         settings.windowlessInWindowMode = .end
         settings.spaces = .visible
         settings.previewSize = .large
+        settings.glassFrost = 0.8
         settings.shortcutChoices = [.windows: .custom(Shortcut(keyCode: 7, modifiers: [.control, .shift])), .apps: .disabled]
         #expect(SwitcherSettings(saved: try settings.encoded()) == settings)
     }
@@ -22,6 +23,13 @@ import Testing
         #expect(settings.minimized == .end)
         #expect(settings.hidden == .hide)
         #expect(settings.previewSize == .medium)
+    }
+
+    @Test func glassFrostIsHalfByDefaultAndStaysWithinRange() {
+        #expect(SwitcherSettings(saved: Data("{}".utf8)).glassFrost == 0.5)
+        #expect(SwitcherSettings(saved: Data(#"{"glassFrost":0.2}"#.utf8)).glassFrost == 0.2)
+        #expect(SwitcherSettings(saved: Data(#"{"glassFrost":7}"#.utf8)).glassFrost == 1)
+        #expect(SwitcherSettings(saved: Data(#"{"glassFrost":-1}"#.utf8)).glassFrost == 0)
     }
 
     @Test func findsModesThatShareAShortcut() {

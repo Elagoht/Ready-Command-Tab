@@ -149,11 +149,17 @@ final class WindowTracker {
         return window != target
     }
 
+    /// Lists this app too while its settings window is open; it is an ordinary app during that time.
+    func addSelf() {
+        add(.current)
+        if let app = apps[getpid()] { refresh(app) }
+    }
+
     // MARK: - Apps
 
     private func add(_ running: NSRunningApplication) {
         let pid = running.processIdentifier
-        guard apps[pid] == nil, running.activationPolicy == .regular, pid != getpid() else { return }
+        guard apps[pid] == nil, running.activationPolicy == .regular else { return }
         let app = App(running)
         apps[pid] = app // An app that opens in the background stays last until it is used.
         observe(app, attempt: 0)
@@ -401,9 +407,9 @@ final class WindowTracker {
             self.titlesToRead.remove(id)
             guard let window = self.windows[id] else { return }
             let element = window.element
-            self.perform(on: window.pid) {
+            self.perform(on: window.pid) { [weak self] in
                 guard let title = element.string(kAXTitleAttribute) else { return }
-                DispatchQueue.main.async { [weak self] in self?.windows[id]?.title = title }
+                DispatchQueue.main.async { self?.windows[id]?.title = title }
             }
         }
     }

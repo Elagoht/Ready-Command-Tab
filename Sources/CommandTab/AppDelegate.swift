@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = makeMenu()
         statusItem = StatusItem { [weak self] in self?.showSettings() }
         controller.settings = store.settings
         controller.onClosedWithoutKey = { [weak self] in self?.tap.close() }
@@ -72,21 +73,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showSettings() {
         status.refresh()
+        // While settings is open this is an ordinary app: in the Dock, with a menu, and in its own switcher.
+        NSApp.setActivationPolicy(.regular)
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: store, status: status, tap: tap)))
-            window.title = "CommandTab Ayarları"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.title = "Genel" // Replaced by the page title as soon as a page is chosen.
+            window.toolbarStyle = .unified
+            window.titlebarSeparatorStyle = .automatic
             window.isReleasedWhenClosed = false
             window.delegate = self
+            window.setContentSize(NSSize(width: 740, height: 520))
+            window.contentMinSize = NSSize(width: 660, height: 420)
             window.center()
             settingsWindow = window
         }
-        NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        // macOS may refuse to activate an app that was not clicked, which would leave the window behind others.
+        if let window = settingsWindow, !NSApp.isActive {
+            _ = PrivateAPI.bringForward(pid: getpid(), window: CGWindowID(window.windowNumber))
+        }
+        if tap.isRunning { tracker.addSelf() }
+    }
+
+    private func makeMenu() -> NSMenu {
+        let main = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) {
+            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            holder.submenu = menu
+            main.addItem(holder)
+        }
+        submenu("CommandTab", [
+            NSMenuItem(title: "CommandTab'ı Gizle", action: #selector(NSApplication.hide), keyEquivalent: "h"),
+            .separator(),
+            NSMenuItem(title: "CommandTab'dan Çık", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+        ])
+        submenu("Pencere", [
+            NSMenuItem(title: "Kapat", action: #selector(NSWindow.performClose), keyEquivalent: "w"),
+            NSMenuItem(title: "Simge Durumuna Küçült", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m"),
+        ])
+        return main
     }
 
     func windowWillClose(_ notification: Notification) {
         tap.record(nil)
         settingsWindow = nil
+        NSApp.setActivationPolicy(.accessory)
     }
 }

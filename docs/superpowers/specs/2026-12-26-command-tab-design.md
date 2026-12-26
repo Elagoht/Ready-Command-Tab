@@ -86,7 +86,8 @@ macOS'in "paylaşırken bildirimleri gizle" ayarı büyük ihtimalle kullanıcı
 - **Genel:** girişte başlat, menü çubuğu simgesi (varsayılan açık), izinlerin durumu ve sistem ayarına giden düğmeler.
 - **Kısayollar:** üç kısayolu kaydet, sıfırla, kapat; çakışma uyarısı.
 - **Pencereler:** masaüstü kapsamı, simge durumundakiler, gizliler, iki mod için penceresiz uygulamalar.
-- **Görünüm:** önizleme boyutu (küçük, orta, büyük; varsayılan orta).
+- **Görünüm:** önizleme boyutu (küçük, orta, büyük; varsayılan orta), cam matlığı (saydam–mat, varsayılan orta). **[Kullanıcı: biraz mat]**
+- Sistem Ayarları gibi: solda renkli ikonlu kenar çubuğu. **[Kullanıcı]** Pencere açıkken uygulama Dock'ta ve kendi listesinde görünür, kapanınca ikisinden de çıkar.
 
 Değişiklikler anında uygulanır, `UserDefaults`'ta saklanır. Menü çubuğu simgesi kapalıyken uygulamayı yeniden açmak ayarları açar. Arayüz dili Türkçe. Uygulama Dock'ta görünmez.
 

@@ -79,6 +79,9 @@ final class ItemView: NSView {
 
     private func layoutParts() {
         guard let tile else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         let scale = window?.backingScaleFactor ?? 2
         let area = CGRect(x: Self.padding, y: Self.padding, width: bounds.width - 2 * Self.padding, height: tile.contentSize.height)
         for part in [picture, badge] { part.contentsScale = scale }

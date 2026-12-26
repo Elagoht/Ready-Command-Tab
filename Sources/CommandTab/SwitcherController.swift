@@ -10,7 +10,9 @@ final class SwitcherController {
     }
 
     let panel = SwitcherPanel()
-    var settings = SwitcherSettings()
+    var settings = SwitcherSettings() {
+        didSet { panel.glassFrost = settings.glassFrost }
+    }
     /// The switcher closed without a key press.
     var onClosedWithoutKey: () -> Void = {}
     /// Asks for the modifier keys to be read again, in case their release was missed.

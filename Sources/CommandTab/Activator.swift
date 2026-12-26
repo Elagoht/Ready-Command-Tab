@@ -13,6 +13,7 @@ struct Activator {
     }
 
     private func activate(_ window: WindowInfo) {
+        if window.pid == getpid() { return activateOwn(window) }
         guard let running = tracker.running(window.pid), let element = tracker.element(of: window.id) else { return }
         tracker.markFocused(pid: window.pid, window: window.id)
         if running.isHidden { running.unhide() }
@@ -26,11 +27,21 @@ struct Activator {
         }
     }
 
+    private func activateOwn(_ info: WindowInfo) {
+        guard let window = NSApp.windows.first(where: { $0.windowNumber == Int(info.id) }) else { return }
+        tracker.markFocused(pid: info.pid, window: info.id)
+        NSApp.unhide(nil)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        _ = PrivateAPI.bringForward(pid: info.pid, window: info.id)
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
     private func activateAll(_ app: AppInfo) {
         guard let running = tracker.running(app.pid) else { return }
         let windows = tracker.snapshot().windows.filter { $0.pid == app.pid }.sorted { $0.lastFocus > $1.lastFocus }
         guard let latest = windows.first else { return reopen(app.pid) }
-        if windows.allSatisfy(\.isMinimized) { return activate(latest) }
+        if windows.allSatisfy(\.isMinimized) || app.pid == getpid() { return activate(latest) }
         tracker.markFocused(pid: app.pid, window: nil)
         if running.isHidden { running.unhide() }
         if !PrivateAPI.bringForward(pid: app.pid, window: nil) { running.activate(options: .activateAllWindows) }

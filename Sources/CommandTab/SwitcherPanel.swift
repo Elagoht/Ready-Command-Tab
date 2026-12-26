@@ -13,6 +13,9 @@ final class SwitcherPanel {
 
     private let panel: KeyPanel
     private let selection = NSGlassEffectView()
+    /// A blurred layer over the clear glass; its opacity sets how matte the panel looks.
+    private let frost = NSVisualEffectView()
+    private static let cornerRadius: CGFloat = 36
     private let scroll = NSScrollView()
     private let content = ContentView()
     private var views: [ItemView] = []
@@ -21,6 +24,14 @@ final class SwitcherPanel {
     private static let margin: CGFloat = 18
 
     var isVisible: Bool { panel.isVisible }
+
+    var glassFrost: Double = 0.5 {
+        didSet {
+            frost.alphaValue = glassFrost
+            frost.isHidden = glassFrost == 0
+        }
+    }
+
     var windowNumber: Int { panel.windowNumber }
 
     init() {
@@ -40,12 +51,21 @@ final class SwitcherPanel {
         scroll.hasVerticalScroller = false
         scroll.verticalScrollElasticity = .none
         scroll.documentView = content
+        frost.material = .hudWindow
+        frost.blendingMode = .behindWindow
+        frost.state = .active
+        frost.alphaValue = glassFrost
+        frost.wantsLayer = true
+        frost.layer?.cornerRadius = Self.cornerRadius
+        frost.layer?.cornerCurve = .continuous
+        frost.layer?.masksToBounds = true
         let holder = NSView()
+        holder.addSubview(frost)
         holder.addSubview(scroll)
         let glass = NSGlassEffectView()
         glass.style = .clear
         glass.tintColor = NSColor.black.withAlphaComponent(0.18)
-        glass.cornerRadius = 36
+        glass.cornerRadius = Self.cornerRadius
         glass.contentView = holder
         panel.contentView = glass
 
@@ -93,6 +113,7 @@ final class SwitcherPanel {
         let origin = CGPoint(x: (screen.visibleFrame.midX - size.width / 2).rounded(), y: (screen.visibleFrame.midY - size.height / 2).rounded())
         panel.setFrame(CGRect(origin: origin, size: size), display: false)
         scroll.frame = CGRect(x: Self.margin, y: Self.margin, width: grid.width, height: size.height - 2 * Self.margin)
+        frost.frame = CGRect(origin: .zero, size: size)
         self.selected = nil
         select(selected)
     }

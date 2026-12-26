@@ -1,6 +1,7 @@
 import AppKit
 import CommandTabCore
 import ScreenCaptureKit
+import VideoToolbox
 
 /// Takes one still image per window while the switcher is open, and never at any other time.
 final class WindowCapture {
@@ -73,6 +74,13 @@ final class WindowCapture {
         configuration.height = max(1, Int(frame.height * ratio))
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
-        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+        if let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) { return image }
+        // The call above refuses full-screen windows whose Space is not showing; this one does not.
+        guard !Task.isCancelled,
+              let sample = try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: configuration),
+              let pixels = sample.imageBuffer else { return nil }
+        var image: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image)
+        return image
     }
 }

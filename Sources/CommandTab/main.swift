@@ -1,7 +1,6 @@
 import AppKit
 
-let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
-let tracker = WindowTracker()
-tracker.start()
-app.run()
+let delegate = AppDelegate()
+NSApplication.shared.setActivationPolicy(.accessory)
+NSApplication.shared.delegate = delegate
+NSApplication.shared.run()

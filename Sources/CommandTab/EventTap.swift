@@ -8,6 +8,9 @@ import Synchronization
 nonisolated final class EventTap: Sendable {
     private struct State {
         var switcher: SwitcherState
+        var settings: SwitcherSettings
+        var keyboardType: Int64
+        var isISO: Bool
         var recorder: (@MainActor @Sendable (Shortcut) -> Void)?
     }
 
@@ -20,8 +23,10 @@ nonisolated final class EventTap: Sendable {
     private let port = Mutex<Port?>(nil)
     private let onAction: @MainActor @Sendable (SwitcherAction) -> Void
 
-    init(shortcuts: [Mode: Shortcut], onAction: @escaping @MainActor @Sendable (SwitcherAction) -> Void) {
-        state = Mutex(State(switcher: SwitcherState(shortcuts: shortcuts)))
+    init(settings: SwitcherSettings, onAction: @escaping @MainActor @Sendable (SwitcherAction) -> Void) {
+        let type = Int64(LMGetKbdType())
+        let isISO = Self.isISO(type)
+        state = Mutex(State(switcher: SwitcherState(shortcuts: settings.shortcuts(isISO: isISO)), settings: settings, keyboardType: type, isISO: isISO))
         self.onAction = onAction
     }
 
@@ -53,8 +58,14 @@ nonisolated final class EventTap: Sendable {
         return true
     }
 
-    func setShortcuts(_ shortcuts: [Mode: Shortcut]) {
-        state.withLock { $0.switcher.shortcuts = shortcuts }
+    /// Layout of the keyboard used last.
+    var isISO: Bool { state.withLock { $0.isISO } }
+
+    func setSettings(_ settings: SwitcherSettings) {
+        state.withLock {
+            $0.settings = settings
+            $0.switcher.shortcuts = settings.shortcuts(isISO: $0.isISO)
+        }
     }
 
     /// The switcher closed without a key press, for example by a click.
@@ -77,6 +88,7 @@ nonisolated final class EventTap: Sendable {
         case .flagsChanged:
             return send(.flagsChanged(Modifiers(event.flags)))
         case .keyDown:
+            noteKeyboard(event.getIntegerValueField(.keyboardEventKeyboardType))
             let key = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             return send(.keyDown(key, Modifiers(event.flags)))
         default:
@@ -100,8 +112,18 @@ nonisolated final class EventTap: Sendable {
         return result.swallow
     }
 
-    static var keyboardIsISO: Bool {
-        KBGetLayoutType(Int16(LMGetKbdType())) == PhysicalKeyboardLayoutType(kKeyboardISO)
+    /// The key under Escape differs per keyboard, and a different one can be attached at any time.
+    private func noteKeyboard(_ type: Int64) {
+        state.withLock {
+            guard type != $0.keyboardType else { return }
+            $0.keyboardType = type
+            $0.isISO = Self.isISO(type)
+            $0.switcher.shortcuts = $0.settings.shortcuts(isISO: $0.isISO)
+        }
+    }
+
+    private static func isISO(_ keyboardType: Int64) -> Bool {
+        KBGetLayoutType(Int16(truncatingIfNeeded: keyboardType)) == PhysicalKeyboardLayoutType(kKeyboardISO)
     }
 }
 

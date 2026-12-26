@@ -179,7 +179,8 @@ final class SwitcherController {
         case .window(let window):
             let size = windowSizes[window.id] ?? CGSize(width: 16, height: 10)
             let ratio = min(max(size.width / max(size.height, 1), 0.8), Self.widestRatio)
-            return Tile(item: item, title: window.title.isEmpty ? name : window.title, icon: icon(item.pid),
+            let title = oneLine(window.title)
+            return Tile(item: item, title: title.isEmpty ? name : title, icon: icon(item.pid),
                         preview: capture.cache[window.id], contentSize: CGSize(width: (height * ratio).rounded(), height: height))
         case .app:
             let side: CGFloat = mode == .apps ? 96 : height

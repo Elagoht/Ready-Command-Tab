@@ -44,7 +44,8 @@ final class SwitcherPanel {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.acceptsMouseMovedEvents = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Not .canJoinAllSpaces: macOS can leave such a panel on a single Space, where it then opens unseen.
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         panel.setAccessibilityLabel("CommandTab")
 
         scroll.drawsBackground = false

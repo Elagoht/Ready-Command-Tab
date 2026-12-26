@@ -17,6 +17,8 @@ public struct SwitcherSettings: Codable, Equatable, Sendable {
     public var hidden: Placement = .end
     public var spaces: SpaceScope = .all
     public var previewSize: PreviewSize = .medium
+    /// Modes without an entry use `.standard`.
+    public var shortcutChoices: [Mode: ShortcutChoice] = [:]
 
     public init() {}
 }

@@ -1,0 +1,134 @@
+import AppKit
+import CommandTabCore
+
+/// The floating glass panel. Built once and reused, and it never takes focus from the current app.
+final class SwitcherPanel {
+    var onHover: (Int) -> Void = { _ in }
+    var onClick: (Int) -> Void = { _ in }
+
+    private let panel: NSPanel
+    private let scroll = NSScrollView()
+    private let content = ContentView()
+    private var views: [ItemView] = []
+    private var count = 0
+    private var selected: Int?
+    private static let margin: CGFloat = 18
+
+    var isVisible: Bool { panel.isVisible }
+    var windowNumber: Int { panel.windowNumber }
+
+    init() {
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 240), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.level = .popUpMenu
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.animationBehavior = .none
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.acceptsMouseMovedEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.setAccessibilityLabel("CommandTab")
+
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.verticalScrollElasticity = .none
+        scroll.documentView = content
+        let holder = NSView()
+        holder.addSubview(scroll)
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = 28
+        glass.contentView = holder
+        panel.contentView = glass
+
+        content.onMove = { [weak self] point in
+            if let self, let index = self.index(at: point), index != self.selected { self.onHover(index) }
+        }
+        content.onClick = { [weak self] point in
+            if let self, let index = self.index(at: point) { self.onClick(index) }
+        }
+    }
+
+    func present(_ tiles: [Tile], selected: Int?) {
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
+        let area = screen.visibleFrame.insetBy(dx: 40, dy: 40)
+        let frames = gridLayout(sizes: tiles.map { ItemView.size(for: $0.contentSize) }, maxWidth: area.width - 2 * Self.margin, spacing: 6)
+        let grid = frames.reduce(CGRect.zero) { $0.union($1) }.size
+        let size = CGSize(width: grid.width + 2 * Self.margin, height: min(grid.height + 2 * Self.margin, area.height))
+
+        while views.count < tiles.count {
+            let view = ItemView(frame: .zero)
+            views.append(view)
+            content.addSubview(view)
+        }
+        for (index, view) in views.enumerated() {
+            view.isHidden = index >= tiles.count
+            guard index < tiles.count else {
+                view.clear()
+                continue
+            }
+            view.frame = frames[index]
+            view.show(tiles[index])
+        }
+        count = tiles.count
+        content.frame = CGRect(origin: .zero, size: grid)
+        let origin = CGPoint(x: (screen.visibleFrame.midX - size.width / 2).rounded(), y: (screen.visibleFrame.midY - size.height / 2).rounded())
+        panel.setFrame(CGRect(origin: origin, size: size), display: false)
+        scroll.frame = CGRect(x: Self.margin, y: Self.margin, width: grid.width, height: size.height - 2 * Self.margin)
+        self.selected = nil
+        select(selected)
+        panel.orderFrontRegardless()
+        panel.displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    /// Lays the panel out once without showing it, so the first real opening is as fast as the rest.
+    func prewarm(_ tiles: [Tile]) {
+        guard !panel.isVisible else { return }
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        present(tiles, selected: 0)
+        hide()
+        panel.alphaValue = 1
+        panel.ignoresMouseEvents = false
+    }
+
+    func select(_ index: Int?) {
+        selected = index
+        for (position, view) in views.enumerated() { view.isSelected = position == index }
+        if let index, index < count { content.scrollToVisible(views[index].frame) }
+    }
+
+    func setPreview(_ image: CGImage, at index: Int) {
+        if index < count { views[index].setPreview(image) }
+    }
+
+    func hide() {
+        panel.orderOut(nil)
+        for view in views { view.clear() }
+    }
+
+    private func index(at point: CGPoint) -> Int? {
+        views.prefix(count).firstIndex { $0.frame.contains(point) }
+    }
+
+    /// Reacts to real mouse movement only: a panel that opens under a resting pointer keeps its selection.
+    private final class ContentView: NSView {
+        var onMove: (CGPoint) -> Void = { _ in }
+        var onClick: (CGPoint) -> Void = { _ in }
+
+        override var isFlipped: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        }
+
+        override func mouseMoved(with event: NSEvent) { onMove(convert(event.locationInWindow, from: nil)) }
+        override func mouseUp(with event: NSEvent) { onClick(convert(event.locationInWindow, from: nil)) }
+    }
+}

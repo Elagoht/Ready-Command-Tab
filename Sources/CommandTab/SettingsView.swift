@@ -153,8 +153,17 @@ struct SettingsView: View {
                     }
                 }
             } footer: {
-                Text("Değiştirmek için kısayola tıkla. Panel açıkken ⇧ geri gider, Esc iptal eder. Kısayolda ⌘, ⌥ ya da ⌃ olmalı.")
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Değiştirmek için kısayola tıkla. Panel açıkken ⇧ geri gider, Esc iptal eder. Kısayolda ⌘, ⌥ ya da ⌃ olmalı.")
+                        .foregroundStyle(.secondary)
+                    if !store.settings.shortcutChoices.isEmpty {
+                        Button("Varsayılanlara dön") {
+                            stopRecording()
+                            store.settings.shortcutChoices = [:]
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

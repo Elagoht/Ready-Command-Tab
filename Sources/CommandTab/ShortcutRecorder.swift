@@ -8,27 +8,34 @@ struct ShortcutRecorder: View {
     let store: SettingsStore
     let tap: EventTap
     @Binding var recording: Mode?
+    /// Brings a custom shortcut back when it is switched off and on again.
+    @State private var beforeDisabling: ShortcutChoice?
 
-    private var choice: ShortcutChoice { store.settings.shortcutChoices[mode] ?? .standard }
     private var shortcut: Shortcut? { store.settings.shortcuts(isISO: tap.isISO)[mode] }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(recording == mode ? "Tuşlara bas…" : shortcut?.name ?? "Kapalı") {
-                recording == mode ? stop() : start()
+        HStack(spacing: 12) {
+            if let shortcut {
+                Button {
+                    recording == mode ? stop() : start()
+                } label: {
+                    Text(recording == mode ? "Tuşlara bas…" : shortcut.name).frame(minWidth: 84)
+                }
+                .disabled(!tap.isRunning)
+                .help("Değiştirmek için tıkla")
             }
-            .frame(minWidth: 110)
-            .disabled(!tap.isRunning)
-            Menu {
-                Button("Varsayılana dön") { set(.standard) }.disabled(choice == .standard)
-                Button("Kapat") { set(.disabled) }.disabled(choice == .disabled)
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Kısayol seçenekleri")
+            Toggle("Kısayol açık", isOn: Binding(get: { shortcut != nil }, set: setEnabled))
+                .labelsHidden()
+        }
+    }
+
+    private func setEnabled(_ isOn: Bool) {
+        stop()
+        if isOn {
+            store.settings.shortcutChoices[mode] = beforeDisabling
+        } else {
+            beforeDisabling = store.settings.shortcutChoices[mode]
+            store.settings.shortcutChoices[mode] = .disabled
         }
     }
 
@@ -38,13 +45,9 @@ struct ShortcutRecorder: View {
         tap.record { pressed in
             if pressed == Shortcut(keyCode: KeyCode.escape, modifiers: []) { return stop() }
             guard pressed.isUsable else { return NSSound.beep() }
-            set(.custom(pressed))
+            stop()
+            store.settings.shortcutChoices[mode] = .custom(pressed)
         }
-    }
-
-    private func set(_ choice: ShortcutChoice) {
-        stop()
-        store.settings.shortcutChoices[mode] = choice == .standard ? nil : choice
     }
 
     private func stop() {

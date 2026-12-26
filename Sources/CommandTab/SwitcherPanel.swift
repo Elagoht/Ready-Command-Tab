@@ -21,7 +21,7 @@ final class SwitcherPanel {
     private var views: [ItemView] = []
     private var count = 0
     private var selected: Int?
-    private static let margin: CGFloat = 18
+    private static let margin: CGFloat = 22
 
     var isVisible: Bool { panel.isVisible }
 
@@ -105,14 +105,15 @@ final class SwitcherPanel {
                 view.clear()
                 continue
             }
-            view.frame = frames[index]
+            view.frame = frames[index].offsetBy(dx: Self.margin, dy: Self.margin)
             view.show(tiles[index])
         }
         count = tiles.count
-        content.frame = CGRect(origin: .zero, size: grid)
+        // The content reaches the panel's edges, so the selection's shadow is never cut off.
+        content.frame = CGRect(x: 0, y: 0, width: size.width, height: grid.height + 2 * Self.margin)
         let origin = CGPoint(x: (screen.visibleFrame.midX - size.width / 2).rounded(), y: (screen.visibleFrame.midY - size.height / 2).rounded())
         panel.setFrame(CGRect(origin: origin, size: size), display: false)
-        scroll.frame = CGRect(x: Self.margin, y: Self.margin, width: grid.width, height: size.height - 2 * Self.margin)
+        scroll.frame = CGRect(origin: .zero, size: size)
         frost.frame = CGRect(origin: .zero, size: size)
         self.selected = nil
         select(selected)
@@ -139,7 +140,7 @@ final class SwitcherPanel {
         }
         selection.isHidden = false
         selection.frame = views[index].frame
-        content.scrollToVisible(views[index].frame)
+        content.scrollToVisible(views[index].frame.insetBy(dx: 0, dy: -Self.margin))
     }
 
     func setPreview(_ image: CGImage, at index: Int) {

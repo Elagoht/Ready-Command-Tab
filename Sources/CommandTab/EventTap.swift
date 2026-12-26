@@ -68,6 +68,24 @@ nonisolated final class EventTap: Sendable {
         }
     }
 
+    /// Ends the tap. Needed when the permission is withdrawn: a dead tap never recovers by itself.
+    func stop() {
+        let old = port.withLock { port in
+            defer { port = nil }
+            return port
+        }
+        if let old { CFMachPortInvalidate(old.tap) }
+        state.withLock {
+            $0.switcher.close()
+            $0.recorder = nil
+        }
+    }
+
+    /// Reads the modifier keys directly, in case the tap never saw their release.
+    func checkModifiers() {
+        _ = send(.flagsChanged(Modifiers(CGEventSource.flagsState(.combinedSessionState))))
+    }
+
     /// The switcher closed without a key press, for example by a click.
     func close() {
         state.withLock { $0.switcher.close() }
@@ -81,9 +99,10 @@ nonisolated final class EventTap: Sendable {
     private func receive(_ type: CGEventType, _ event: CGEvent) -> Bool {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            // Without the permission, forcing the tap back on could block the keyboard.
+            guard AXIsProcessTrusted() else { return false }
             if let port = port.withLock({ $0 }) { CGEvent.tapEnable(tap: port.tap, enable: true) }
-            // The key release may have been missed meanwhile; without this the panel could stay open.
-            _ = send(.flagsChanged(Modifiers(CGEventSource.flagsState(.combinedSessionState))))
+            checkModifiers()
             return false
         case .flagsChanged:
             return send(.flagsChanged(Modifiers(event.flags)))

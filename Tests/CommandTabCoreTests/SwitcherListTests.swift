@@ -94,6 +94,12 @@ private func names(_ items: [Item]) -> [String] {
         #expect(list(.apps, settings, windows: windows, apps: [app(1, active: 10, hidden: true)]) == ["a1"])
     }
 
+    @Test func neverFocusedItemsKeepAFixedOrder() {
+        let windows = [window(3, pid: 1, focus: 0), window(7, pid: 1, focus: 0), window(5, pid: 1, focus: 0), window(1, pid: 1, focus: 4)]
+        #expect(list(.windows, windows: windows) == ["w1", "w7", "w5", "w3"])
+        #expect(list(.windows, windows: windows.reversed()) == ["w1", "w7", "w5", "w3"])
+    }
+
     @Test func activeAppModeListsOnlyTheFrontmostAppsWindows() {
         let windows = [window(1, pid: 1, focus: 10), window(2, pid: 2, focus: 30), window(3, pid: 1, focus: 20)]
         #expect(list(.activeApp, windows: windows, front: 1) == ["w3", "w1"])

@@ -1,12 +1,18 @@
 import AppKit
 import CommandTabCore
 
-/// The floating glass panel. Built once and reused, and it never takes focus from the current app.
+/// The floating Liquid Glass panel, built once and reused. macOS draws glass clear only in the key
+/// window, so the panel becomes key while open; the current app stays active behind it.
 final class SwitcherPanel {
     var onHover: (Int) -> Void = { _ in }
     var onClick: (Int) -> Void = { _ in }
 
-    private let panel: NSPanel
+    private final class KeyPanel: NSPanel {
+        override var canBecomeKey: Bool { true }
+    }
+
+    private let panel: KeyPanel
+    private let selection = NSGlassEffectView()
     private let scroll = NSScrollView()
     private let content = ContentView()
     private var views: [ItemView] = []
@@ -18,7 +24,7 @@ final class SwitcherPanel {
     var windowNumber: Int { panel.windowNumber }
 
     init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 240), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 240), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -37,9 +43,14 @@ final class SwitcherPanel {
         let holder = NSView()
         holder.addSubview(scroll)
         let glass = NSGlassEffectView()
-        glass.cornerRadius = 28
+        glass.style = .clear
+        glass.tintColor = NSColor.black.withAlphaComponent(0.18)
+        glass.cornerRadius = 36
         glass.contentView = holder
         panel.contentView = glass
+
+        selection.cornerRadius = 22
+        content.addSubview(selection)
 
         content.onMove = { [weak self] point in
             if let self, let index = self.index(at: point), index != self.selected { self.onHover(index) }
@@ -50,6 +61,12 @@ final class SwitcherPanel {
     }
 
     func present(_ tiles: [Tile], selected: Int?) {
+        layOut(tiles, selected: selected)
+        if panel.isVisible { panel.displayIfNeeded() } else { panel.makeKeyAndOrderFront(nil) }
+        CATransaction.flush()
+    }
+
+    private func layOut(_ tiles: [Tile], selected: Int?) {
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
         let area = screen.visibleFrame.insetBy(dx: 40, dy: 40)
@@ -78,9 +95,6 @@ final class SwitcherPanel {
         scroll.frame = CGRect(x: Self.margin, y: Self.margin, width: grid.width, height: size.height - 2 * Self.margin)
         self.selected = nil
         select(selected)
-        panel.orderFrontRegardless()
-        panel.displayIfNeeded()
-        CATransaction.flush()
     }
 
     /// Lays the panel out once without showing it, so the first real opening is as fast as the rest.
@@ -88,7 +102,9 @@ final class SwitcherPanel {
         guard !panel.isVisible else { return }
         panel.alphaValue = 0
         panel.ignoresMouseEvents = true
-        present(tiles, selected: 0)
+        layOut(tiles, selected: 0)
+        panel.orderFrontRegardless()
+        CATransaction.flush()
         hide()
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
@@ -96,8 +112,13 @@ final class SwitcherPanel {
 
     func select(_ index: Int?) {
         selected = index
-        for (position, view) in views.enumerated() { view.isSelected = position == index }
-        if let index, index < count { content.scrollToVisible(views[index].frame) }
+        guard let index, index < count else {
+            selection.isHidden = true
+            return
+        }
+        selection.isHidden = false
+        selection.frame = views[index].frame
+        content.scrollToVisible(views[index].frame)
     }
 
     func setPreview(_ image: CGImage, at index: Int) {

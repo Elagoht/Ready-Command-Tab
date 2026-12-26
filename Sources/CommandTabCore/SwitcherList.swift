@@ -32,5 +32,6 @@ public func buildList(mode: Mode, windows: [WindowInfo], apps: [AppInfo], frontm
         if mode == .windows { addWindowless(settings.windowlessInWindowMode) }
     }
 
-    return [recent, end, last].flatMap { group in group.sorted { $0.recency > $1.recency } }
+    // Never-used items share a recency of zero; the newest of them comes first.
+    return [recent, end, last].flatMap { group in group.sorted { ($0.recency, $0.number) > ($1.recency, $1.number) } }
 }

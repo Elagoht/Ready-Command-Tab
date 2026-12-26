@@ -12,7 +12,7 @@ import Testing
         for (key, modifiers, mode) in [(tab, Modifiers.command, Mode.windows), (belowEscape, .command, .activeApp), (tab, .option, .apps)] {
             var state = state()
             let result = state.handle(.keyDown(key, modifiers))
-            #expect(result.action == .open(mode))
+            #expect(result.action == .open(mode, reversed: false))
             #expect(result.swallow)
         }
     }
@@ -52,9 +52,19 @@ import Testing
         #expect(state.handle(.keyDown(tab, [.command, .shift])).action == .previous)
     }
 
-    @Test func openingWithShiftHeldOpensThatMode() {
+    @Test func openingWithShiftHeldStartsBackwards() {
         var state = state()
-        #expect(state.handle(.keyDown(tab, [.command, .shift])).action == .open(.windows))
+        #expect(state.handle(.keyDown(tab, [.command, .shift])).action == .open(.windows, reversed: true))
+    }
+
+    @Test func aKeyWithoutTheHeldModifierMeansTheReleaseWasMissed() {
+        // Sleep, the lock screen or a password field can hide the release from the tap.
+        var state = state()
+        _ = state.handle(.keyDown(tab, .command))
+        let typed = state.handle(.keyDown(0, []))
+        #expect(typed.action == .cancel)
+        #expect(!typed.swallow)
+        #expect(!state.handle(.keyDown(0, [])).swallow)
     }
 
     @Test func arrowsMoveAndEscapeCancels() {
@@ -79,6 +89,6 @@ import Testing
         _ = state.handle(.keyDown(tab, .command))
         state.close()
         #expect(state.handle(.flagsChanged([])).action == nil)
-        #expect(state.handle(.keyDown(tab, .command)).action == .open(.windows))
+        #expect(state.handle(.keyDown(tab, .command)).action == .open(.windows, reversed: false))
     }
 }

@@ -21,7 +21,9 @@ nonisolated struct AXElement: @unchecked Sendable {
 
     func element(_ name: String) -> AXElement? {
         guard let value = value(name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return AXElement(raw: unsafeDowncast(value, to: AXUIElement.self))
+        let element = AXElement(raw: unsafeDowncast(value, to: AXUIElement.self))
+        AXUIElementSetMessagingTimeout(element.raw, 0.25)
+        return element
     }
 
     /// Nil when the app did not answer, which is different from having no windows.
@@ -80,17 +82,19 @@ nonisolated struct ServerWindow: Sendable {
     let pid: pid_t
     let isOnScreen: Bool
     let size: CGSize
+    /// Zero for ordinary windows. "Stay on top" windows are higher, like menus and overlays.
+    let layer: Int
 
-    /// Normal-level windows, front to back. Needs no permission.
-    static func all() -> [ServerWindow] {
-        guard let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary] else { return [] }
+    /// Every window, front to back. Nil when the system does not answer. Needs no permission.
+    static func all() -> [ServerWindow]? {
+        guard let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary], !rows.isEmpty else { return nil }
         return rows.compactMap { row in
-            guard row[kCGWindowLayer as String] as? Int == 0,
+            guard let layer = row[kCGWindowLayer as String] as? Int,
                   let id = row[kCGWindowNumber as String] as? CGWindowID,
                   let pid = row[kCGWindowOwnerPID as String] as? pid_t,
                   let bounds = row[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-            return ServerWindow(id: id, pid: pid, isOnScreen: row[kCGWindowIsOnscreen as String] as? Bool ?? false, size: frame.size)
+            return ServerWindow(id: id, pid: pid, isOnScreen: row[kCGWindowIsOnscreen as String] as? Bool ?? false, size: frame.size, layer: layer)
         }
     }
 }

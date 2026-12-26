@@ -14,7 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = StatusItem { [weak self] in self?.showSettings() }
         controller.settings = store.settings
-        controller.onClosedByMouse = { [weak self] in self?.tap.close() }
+        controller.onClosedWithoutKey = { [weak self] in self?.tap.close() }
+        controller.onCheckModifiers = { [weak self] in self?.tap.checkModifiers() }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(self, selector: #selector(sessionInterrupted), name: name, object: nil)
+        }
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(sessionInterrupted), name: .init("com.apple.screenIsLocked"), object: nil)
         store.onChange = { [weak self] settings in
             self?.controller.settings = settings
             self?.tap.setSettings(settings)
@@ -32,20 +38,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
-    /// Returns false while the Accessibility permission is missing.
+    @objc private func sessionInterrupted() { controller.dismiss() }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // The open panel can also count as becoming active, so do nothing in the usual case.
+        if !tap.isRunning { _ = start() }
+    }
+
+    /// Matches the tap to the Accessibility permission. Returns false while the permission is missing.
     private func start() -> Bool {
-        guard AXIsProcessTrusted(), tap.start() else { return false }
+        guard AXIsProcessTrusted() else {
+            controller.dismiss()
+            tap.stop()
+            return false
+        }
+        if tap.isRunning { return true }
+        guard tap.start() else { return false }
         tracker.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.controller.prewarm() }
         return true
     }
 
     @objc private func permissionsChanged() {
-        // The new value becomes readable shortly after the notification.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self else { return }
-            self.status.refresh()
-            _ = self.start()
+        // The new value becomes readable some time after the notification.
+        for delay in [0.3, 1, 3] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                self.status.refresh()
+                _ = self.start()
+            }
         }
     }
 

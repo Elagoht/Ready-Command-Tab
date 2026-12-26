@@ -12,7 +12,9 @@ final class SwitcherController {
     let panel = SwitcherPanel()
     var settings = SwitcherSettings()
     /// The switcher closed without a key press.
-    var onClosedByMouse: () -> Void = {}
+    var onClosedWithoutKey: () -> Void = {}
+    /// Asks for the modifier keys to be read again, in case their release was missed.
+    var onCheckModifiers: () -> Void = {}
 
     private let tracker: WindowTracker
     private let activator: Activator
@@ -20,6 +22,7 @@ final class SwitcherController {
     private var session: Session?
     private var pendingShow: DispatchWorkItem?
     private var pendingCapture: DispatchWorkItem?
+    private var releaseCheck: Timer?
     private var icons: [pid_t: CGImage] = [:]
 
     init(tracker: WindowTracker) {
@@ -34,14 +37,14 @@ final class SwitcherController {
         panel.onClick = { [weak self] index in
             guard let self, self.session != nil else { return }
             self.session?.selection.select(index)
-            self.onClosedByMouse()
+            self.onClosedWithoutKey()
             self.confirm()
         }
     }
 
     func handle(_ action: SwitcherAction) {
         switch action {
-        case .open(let mode): open(mode)
+        case .open(let mode, let reversed): open(mode, reversed: reversed)
         case .next: move { $0.next() }
         case .previous: move { $0.previous() }
         case .confirm: confirm()
@@ -59,7 +62,7 @@ final class SwitcherController {
         }
     }
 
-    private func open(_ mode: Mode) {
+    private func open(_ mode: Mode, reversed: Bool) {
         close()
         let snapshot = tracker.snapshot()
         let front = tracker.frontmostPid
@@ -67,13 +70,16 @@ final class SwitcherController {
         guard !items.isEmpty else { return }
         icons = icons.filter { tracker.running($0.key) != nil }
         let tiles = items.map { tile(for: $0, mode: mode, windowSizes: snapshot.sizes) }
-        session = Session(mode: mode, tiles: tiles, selection: Selection(items: items, frontmost: front))
+        var selection = Selection(items: items, frontmost: front)
+        if reversed { selection.select(items.count - 1) }
+        session = Session(mode: mode, tiles: tiles, selection: selection)
+        startReleaseCheck()
         // A press released sooner than this switches without drawing the panel.
         pendingShow = schedule(after: 0.015) { $0.show() }
     }
 
     private func show() {
-        guard let session else { return }
+        guard let session, !session.tiles.isEmpty else { return }
         panel.present(session.tiles, selected: session.selection.index)
         guard session.mode != .apps else { return }
         // Quick switches end before this, so they never light the recording indicator.
@@ -104,7 +110,23 @@ final class SwitcherController {
         if let index = session.selection.index { activator.activate(session.tiles[index].item, mode: session.mode) }
     }
 
+    /// Closes without switching, for example when the screen locks.
+    func dismiss() {
+        guard session != nil else { return }
+        onClosedWithoutKey()
+        close()
+    }
+
+    /// Runs only while the switcher is open, so the app stays idle otherwise.
+    private func startReleaseCheck() {
+        releaseCheck = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.onCheckModifiers() }
+        }
+    }
+
     private func close() {
+        releaseCheck?.invalidate()
+        releaseCheck = nil
         pendingShow?.cancel()
         pendingCapture?.cancel()
         capture.cancel()
@@ -117,9 +139,9 @@ final class SwitcherController {
         guard let index = session?.tiles.firstIndex(where: { $0.windowID == id }) else { return }
         session?.tiles.remove(at: index)
         session?.selection.remove(at: index)
-        if panel.isVisible, let session {
-            session.tiles.isEmpty ? panel.hide() : panel.present(session.tiles, selected: session.selection.index)
-        }
+        guard let session else { return }
+        if session.tiles.isEmpty { return dismiss() }
+        if panel.isVisible { panel.present(session.tiles, selected: session.selection.index) }
     }
 
     private func captured(_ id: CGWindowID, _ image: CGImage) {

@@ -24,34 +24,30 @@ final class ItemView: NSView {
         CGSize(width: content.width + 2 * padding, height: content.height + 2 * padding + titleHeight)
     }
 
-    private let highlight = CALayer()
+    /// Dark backing that keeps the title readable whatever shows through the glass.
+    private let capsule = CALayer()
     private let picture = CALayer()
     private let badge = CALayer()
     private let label = NSTextField(labelWithString: "")
     private var tile: Tile?
-
-    var isSelected = false {
-        didSet { highlight.isHidden = !isSelected }
-    }
 
     override var isFlipped: Bool { true }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        highlight.cornerRadius = 14
-        highlight.cornerCurve = .continuous
-        highlight.isHidden = true
+        capsule.backgroundColor = NSColor.black.withAlphaComponent(0.42).cgColor
         picture.contentsGravity = .resizeAspect
         picture.cornerRadius = 8
         picture.cornerCurve = .continuous
         badge.contentsGravity = .resizeAspect
-        for part in [highlight, picture, badge] {
+        for part in [capsule, picture, badge] {
             // Tiles must follow the keys at once, not fade.
             part.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull(), "hidden": NSNull(), "backgroundColor": NSNull()]
             layer?.addSublayer(part)
         }
         label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = .white
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
         addSubview(label)
@@ -66,7 +62,6 @@ final class ItemView: NSView {
         self.tile = tile
         label.stringValue = tile.title
         setAccessibilityLabel(tile.title)
-        updateColors()
         layoutParts()
     }
 
@@ -82,22 +77,10 @@ final class ItemView: NSView {
         badge.contents = nil
     }
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateColors()
-    }
-
-    private func updateColors() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            highlight.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.45).cgColor
-        }
-    }
-
     private func layoutParts() {
         guard let tile else { return }
         let scale = window?.backingScaleFactor ?? 2
         let area = CGRect(x: Self.padding, y: Self.padding, width: bounds.width - 2 * Self.padding, height: tile.contentSize.height)
-        highlight.frame = bounds
         for part in [picture, badge] { part.contentsScale = scale }
 
         let isWindow = tile.windowID != nil
@@ -118,12 +101,14 @@ final class ItemView: NSView {
         badge.isHidden = !isWindow
         badge.contents = isWindow ? tile.icon : nil
         let badgeSide: CGFloat = 18, gap: CGFloat = isWindow ? 6 : 0
-        let lead = isWindow ? badgeSide + gap : 0
+        let lead = isWindow ? badgeSide + gap : 0, inset: CGFloat = 8
         let textSize = label.attributedStringValue.size()
-        let textWidth = min(ceil(textSize.width) + 6, area.width - lead) // The cell insets its text.
+        let textWidth = min(ceil(textSize.width) + 6, area.width - lead - 2 * inset) // The cell insets its text.
         let height = ceil(textSize.height)
         let x = area.midX - (textWidth + lead) / 2
         let middle = area.maxY + 4 + Self.titleHeight / 2
+        capsule.frame = CGRect(x: x - inset, y: middle - Self.titleHeight / 2, width: lead + textWidth + 2 * inset, height: Self.titleHeight)
+        capsule.cornerRadius = Self.titleHeight / 2
         badge.frame = CGRect(x: x, y: middle - badgeSide / 2, width: badgeSide, height: badgeSide)
         label.frame = CGRect(x: x + lead, y: middle - height / 2, width: textWidth, height: height)
     }

@@ -21,14 +21,20 @@ final class SystemStatus {
         altTabIsRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.lwouis.alt-tab-macos").isEmpty
     }
 
-    /// Shows the system prompt the first time; afterwards macOS only opens the settings page.
     func requestAccessibility() {
-        let prompted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        if !prompted { open("Privacy_Accessibility") }
+        guard isFirstRequest("askedAccessibility") else { return open("Privacy_Accessibility") }
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     func requestScreenRecording() {
-        if !CGRequestScreenCaptureAccess() { open("Privacy_ScreenCapture") }
+        guard isFirstRequest("askedScreenRecording") else { return open("Privacy_ScreenCapture") }
+        _ = CGRequestScreenCaptureAccess()
+    }
+
+    /// macOS shows its own prompt only once; after that the settings page is the only way.
+    private func isFirstRequest(_ key: String) -> Bool {
+        defer { UserDefaults.standard.set(true, forKey: key) }
+        return !UserDefaults.standard.bool(forKey: key)
     }
 
     func setOpensAtLogin(_ isOn: Bool) {

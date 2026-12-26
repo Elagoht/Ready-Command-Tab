@@ -4,7 +4,7 @@ public enum KeyEvent: Equatable, Sendable {
 }
 
 public enum SwitcherAction: Equatable, Sendable {
-    case open(Mode), next, previous, confirm, cancel
+    case open(Mode, reversed: Bool), next, previous, confirm, cancel
 }
 
 /// Decides what each key event does and whether other apps may see it.
@@ -25,6 +25,11 @@ public struct SwitcherState: Sendable {
             return (.confirm, false)
         case .keyDown(let key, let modifiers):
             guard let active else { return open(key, modifiers) }
+            guard modifiers.isSuperset(of: active.modifiers) else {
+                // The release was missed, so this key belongs to the current app.
+                self.active = nil
+                return (.cancel, false)
+            }
             switch key {
             case active.keyCode:
                 let reversed = modifiers.contains(.shift) && !active.modifiers.contains(.shift)
@@ -49,7 +54,8 @@ public struct SwitcherState: Sendable {
             ?? mode(for: Shortcut(keyCode: key, modifiers: modifiers.subtracting(.shift)))
         guard let match else { return (nil, false) }
         active = shortcuts[match]
-        return (.open(match), true)
+        let reversed = modifiers.contains(.shift) && active?.modifiers.contains(.shift) == false
+        return (.open(match, reversed: reversed), true)
     }
 
     private func mode(for shortcut: Shortcut) -> Mode? {

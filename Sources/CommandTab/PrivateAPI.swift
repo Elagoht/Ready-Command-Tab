@@ -46,7 +46,9 @@ nonisolated enum PrivateAPI {
         withUnsafeBytes(of: pid) { token.replaceSubrange(0..<4, with: $0) }
         withUnsafeBytes(of: UInt32(0x636f_636f)) { token.replaceSubrange(8..<12, with: $0) }
         withUnsafeBytes(of: number) { token.replaceSubrange(12..<20, with: $0) }
-        return createWithToken(token as CFData)?.takeRetainedValue()
+        guard let element = createWithToken(token as CFData)?.takeRetainedValue() else { return nil }
+        AXUIElementSetMessagingTimeout(element, 0.25)
+        return element
     }
 
     /// Brings the app forward with `window` in front, or with all its windows when nil.

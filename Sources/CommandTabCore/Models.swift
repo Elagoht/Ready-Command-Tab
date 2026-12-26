@@ -47,6 +47,13 @@ public enum Item: Equatable, Sendable {
         }
     }
 
+    var number: Int64 {
+        switch self {
+        case .window(let window): Int64(window.id)
+        case .app(let app): Int64(app.pid)
+        }
+    }
+
     var recency: UInt64 {
         switch self {
         case .window(let window): window.lastFocus

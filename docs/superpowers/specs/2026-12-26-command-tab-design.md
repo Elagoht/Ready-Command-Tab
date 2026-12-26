@@ -104,7 +104,7 @@ Değişiklikler anında uygulanır, `UserDefaults`'ta saklanır. Menü çubuğu 
 
 ## Teknik kararlar **[Öneri]**
 - En düşük sistem macOS 26 (Liquid Glass bunu gerektiriyor). Üçüncü taraf bağımlılık yok.
-- Panel AppKit, önceden oluşturulmuş ve odağı çalmayan bir `NSPanel`. Ayarlar SwiftUI, ilk açılışta yüklenir.
+- Panel AppKit, önceden oluşturulmuş bir `NSPanel`. **[Kullanıcı: buzlu değil, saydam Liquid Glass]** macOS camı yalnızca aktif pencerede saydam çizdiği için panel açıkken klavye penceresi olur; öndeki uygulama değişmez, kapanınca klavye aynı alana döner. Ayarlar SwiftUI, ilk açılışta yüklenir.
 - Swift kodunda `Any` tipi yazılmaz.
 - Kısayollar `CGEventTap` ile yakalanır: uygulama kapanınca ya da çökünce sistem davranışı kendiliğinden döner. Dinleyici yalnızca eşleşen tuşları yutar, ağır iş yapmaz, sistem devre dışı bırakırsa yeniden açılır.
 - Pencere listesi olaylarla güncel tutulur (`NSWorkspace`, `AXObserver`), panel açılırken baştan taranmaz. AX çağrıları ana iş parçacığı dışında ve zaman aşımlıdır, donmuş uygulama paneli bekletmez.

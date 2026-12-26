@@ -19,7 +19,23 @@ struct SettingsView: View {
         .padding(.top, 12)
         .frame(width: 540, height: 440)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in status.refresh() }
-        .onDisappear { tap.record(nil) }
+        // Recording swallows the keyboard, so it must never outlive this window's focus.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stopRecording() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if app?.processIdentifier != getpid() { stopRecording() }
+        }
+        .task(id: recording) {
+            guard recording != nil, (try? await Task.sleep(for: .seconds(10))) != nil else { return }
+            stopRecording()
+        }
+        .onDisappear(perform: stopRecording)
+    }
+
+    private func stopRecording() {
+        tap.record(nil)
+        recording = nil
     }
 
     private var general: some View {
@@ -79,6 +95,7 @@ struct SettingsView: View {
                 Text("Panel açıkken Shift geri gider, Esc iptal eder. Kısayolda ⌘, ⌥ ya da ⌃ olmalı.")
             }
         }
+        .onDisappear(perform: stopRecording)
     }
 
     private var windows: some View {

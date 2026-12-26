@@ -33,6 +33,7 @@ struct ShortcutRecorder: View {
     }
 
     private func start() {
+        guard NSApp.keyWindow != nil else { return }
         recording = mode
         tap.record { pressed in
             if pressed == Shortcut(keyCode: KeyCode.escape, modifiers: []) { return stop() }

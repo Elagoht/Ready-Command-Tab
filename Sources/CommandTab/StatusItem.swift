@@ -7,6 +7,8 @@ final class StatusItem: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let openSettings: () -> Void
     private var observer: NSObjectProtocol?
+    /// The last value applied. `item.isVisible` still returns the old value while it is being changed.
+    private var isShown: Bool?
 
     init(openSettings: @escaping () -> Void) {
         self.openSettings = openSettings
@@ -26,7 +28,10 @@ final class StatusItem: NSObject {
 
     private func updateVisibility() {
         let isVisible = UserDefaults.standard.bool(forKey: Self.visibleKey)
-        if item.isVisible != isVisible { item.isVisible = isVisible }
+        guard isShown != isVisible else { return }
+        // Set first: changing the icon writes to the defaults, which calls this again.
+        isShown = isVisible
+        item.isVisible = isVisible
     }
 
     @objc private func showSettings() { openSettings() }

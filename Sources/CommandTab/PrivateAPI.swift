@@ -1,4 +1,5 @@
 import AppKit
+import CommandTabCore
 
 /// Every undocumented call lives here. Each one is looked up at run time, so a macOS update that
 /// removes it turns the call into its fallback instead of a launch crash.
@@ -62,17 +63,12 @@ nonisolated enum PrivateAPI {
     }
 
     /// Without this an app coming forward gives the keyboard back to its previous window.
-    /// The record imitates a mouse press and release that hits the window but none of its content.
+    /// The records imitate a mouse press and release that hit the window but none of its content.
     private static func makeKey(_ window: CGWindowID, _ psn: inout ProcessSerialNumber) {
         // During a drag the app would take the imitated release for the real one and end the drag.
         guard let postEvent, !CGEventSource.buttonState(.combinedSessionState, button: .left) else { return }
-        var record = [UInt8](repeating: 0, count: 0xf8)
-        record[0x04] = 0xf8 // record length
-        record[0x3a] = 0x10
-        withUnsafeBytes(of: window) { record.replaceSubrange(0x3c..<0x40, with: $0) }
-        record.replaceSubrange(0x20..<0x30, with: repeatElement(0xff, count: 0x10))
-        for phase: UInt8 in [1, 2] {
-            record[0x08] = phase
+        for record in focusRecords(for: window) {
+            var record = record + [UInt8](repeating: 0, count: 8) // Room to read past the stated length.
             _ = postEvent(&psn, &record)
         }
     }

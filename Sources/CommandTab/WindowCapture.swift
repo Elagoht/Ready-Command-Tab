@@ -62,8 +62,8 @@ final class WindowCapture {
 
     /// Returns only when every call to the system has ended.
     private nonisolated static func captureAll(_ request: Request, deliver: @escaping @Sendable (CGWindowID, CGImage) async -> Void) async {
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return }
-        let windows = Dictionary(content.windows.map { ($0.windowID, Target(window: $0)) }, uniquingKeysWith: { first, _ in first })
+        let hidden = ServerWindow.protected()
+        let windows = await targets().filter { !hidden.contains($0.key) }
         var waiting = request.ids.compactMap { windows[$0] }[...]
         await withTaskGroup(of: Void.self) { group in
             func startNext() {
@@ -78,6 +78,36 @@ final class WindowCapture {
         }
     }
 
+    // The system can answer with neither a result nor an error, for example for protected video. The async
+    // versions of these three calls crash the app then, so they are called with completion handlers.
+
+    private nonisolated static func targets() async -> [CGWindowID: Target] {
+        await withCheckedContinuation { continuation in
+            SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { content, _ in
+                let windows = (content?.windows ?? []).map { ($0.windowID, Target(window: $0)) }
+                continuation.resume(returning: Dictionary(windows, uniquingKeysWith: { first, _ in first }))
+            }
+        }
+    }
+
+    private nonisolated static func image(_ filter: SCContentFilter, _ configuration: SCStreamConfiguration) async -> CGImage? {
+        await withCheckedContinuation { continuation in
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) { image, _ in
+                continuation.resume(returning: image)
+            }
+        }
+    }
+
+    private nonisolated static func imageFromSample(_ filter: SCContentFilter, _ configuration: SCStreamConfiguration) async -> CGImage? {
+        await withCheckedContinuation { continuation in
+            SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: configuration) { sample, _ in
+                var image: CGImage?
+                if let pixels = sample?.imageBuffer { VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image) }
+                continuation.resume(returning: image)
+            }
+        }
+    }
+
     private nonisolated static func capture(_ target: Target, _ size: CGSize) async -> CGImage? {
         let frame = target.window.frame
         guard frame.width > 0, frame.height > 0 else { return nil }
@@ -89,13 +119,8 @@ final class WindowCapture {
         configuration.height = max(1, Int(frame.height * ratio))
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
-        if let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) { return image }
+        if let image = await image(filter, configuration) { return image }
         // The call above refuses full-screen windows whose Space is not showing; this one does not.
-        guard !Task.isCancelled,
-              let sample = try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: configuration),
-              let pixels = sample.imageBuffer else { return nil }
-        var image: CGImage?
-        VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image)
-        return image
+        return Task.isCancelled ? nil : await imageFromSample(filter, configuration)
     }
 }

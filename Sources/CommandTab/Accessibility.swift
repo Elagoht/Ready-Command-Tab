@@ -93,6 +93,13 @@ nonisolated struct ServerWindow: Sendable {
     /// Empty without the Screen Recording permission.
     let name: String
 
+    /// Windows whose app forbids recording them, as players of protected video do. Trying can stop the video.
+    static func protected() -> Set<CGWindowID> {
+        let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary] ?? []
+        return Set(rows.filter { $0[kCGWindowSharingState as String] as? UInt32 == CGWindowSharingType.none.rawValue }
+            .compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+    }
+
     /// Every window, front to back. Nil when the system does not answer. Needs no permission.
     static func all() -> [ServerWindow]? {
         guard let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary], !rows.isEmpty else { return nil }

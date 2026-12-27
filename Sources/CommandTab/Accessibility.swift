@@ -4,9 +4,12 @@ import AppKit
 nonisolated struct AXElement: @unchecked Sendable {
     let raw: AXUIElement
 
+    /// Busy apps such as a loading Godot need about half a second per answer.
+    static let timeout: Float = 3
+
     static func app(_ pid: pid_t) -> AXElement {
         let element = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(element, 0.25)
+        AXUIElementSetMessagingTimeout(element, AXElement.timeout)
         return AXElement(raw: element)
     }
 
@@ -17,12 +20,10 @@ nonisolated struct AXElement: @unchecked Sendable {
 
     func string(_ name: String) -> String? { value(name) as? String }
 
-    func bool(_ name: String) -> Bool? { value(name) as? Bool }
-
     func element(_ name: String) -> AXElement? {
         guard let value = value(name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         let element = AXElement(raw: unsafeDowncast(value, to: AXUIElement.self))
-        AXUIElementSetMessagingTimeout(element.raw, 0.25)
+        AXUIElementSetMessagingTimeout(element.raw, AXElement.timeout)
         return element
     }
 
@@ -31,15 +32,17 @@ nonisolated struct AXElement: @unchecked Sendable {
         (value(kAXWindowsAttribute) as? [AXUIElement])?.map(AXElement.init)
     }
 
-    var size: CGSize? {
-        guard let value = value(kAXSizeAttribute), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
-        var size = CGSize.zero
-        return AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgSize, &size) ? size : nil
-    }
-
     var pid: pid_t? {
         var pid: pid_t = 0
         return AXUIElementGetPid(raw, &pid) == .success ? pid : nil
+    }
+
+    /// Several attributes in one round trip, which matters when each answer takes long. Nil without an answer.
+    func values(_ names: [String]) -> [CFTypeRef]? {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(raw, names as CFArray, [], &values) == .success,
+              let list = values as? [CFTypeRef], list.count == names.count else { return nil }
+        return list
     }
 
     var windowID: CGWindowID? { PrivateAPI.windowID(of: raw) }
@@ -63,16 +66,19 @@ nonisolated struct WindowSnapshot: Sendable {
 
     /// Nil for anything that is not a real window: sheets, popovers, palettes, the Finder desktop.
     init?(_ element: AXElement) {
-        AXUIElementSetMessagingTimeout(element.raw, 0.25)
-        guard let id = element.windowID, element.string(kAXRoleAttribute) == kAXWindowRole,
-              let subrole = element.string(kAXSubroleAttribute),
+        AXUIElementSetMessagingTimeout(element.raw, AXElement.timeout)
+        guard let id = element.windowID,
+              let values = element.values([kAXRoleAttribute, kAXSubroleAttribute, kAXSizeAttribute, kAXTitleAttribute, kAXMinimizedAttribute]),
+              values[0] as? String == kAXWindowRole, let subrole = values[1] as? String,
               [kAXStandardWindowSubrole, kAXDialogSubrole].contains(subrole),
-              let size = element.size, size.width >= 100, size.height >= 50 else { return nil }
+              CFGetTypeID(values[2]) == AXValueGetTypeID() else { return nil }
+        var size = CGSize.zero
+        guard AXValueGetValue(unsafeDowncast(values[2], to: AXValue.self), .cgSize, &size), size.width >= 100, size.height >= 50 else { return nil }
         self.id = id
         self.element = element
         self.size = size
-        title = element.string(kAXTitleAttribute) ?? ""
-        isMinimized = element.bool(kAXMinimizedAttribute) ?? false
+        title = values[3] as? String ?? ""
+        isMinimized = values[4] as? Bool ?? false
     }
 }
 
@@ -84,6 +90,8 @@ nonisolated struct ServerWindow: Sendable {
     let size: CGSize
     /// Zero for ordinary windows. "Stay on top" windows are higher, like menus and overlays.
     let layer: Int
+    /// Empty without the Screen Recording permission.
+    let name: String
 
     /// Every window, front to back. Nil when the system does not answer. Needs no permission.
     static func all() -> [ServerWindow]? {
@@ -94,7 +102,8 @@ nonisolated struct ServerWindow: Sendable {
                   let pid = row[kCGWindowOwnerPID as String] as? pid_t,
                   let bounds = row[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-            return ServerWindow(id: id, pid: pid, isOnScreen: row[kCGWindowIsOnscreen as String] as? Bool ?? false, size: frame.size, layer: layer)
+            return ServerWindow(id: id, pid: pid, isOnScreen: row[kCGWindowIsOnscreen as String] as? Bool ?? false, size: frame.size, layer: layer,
+                                name: row[kCGWindowName as String] as? String ?? "")
         }
     }
 }

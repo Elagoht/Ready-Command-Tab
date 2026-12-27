@@ -47,7 +47,7 @@ nonisolated enum PrivateAPI {
         withUnsafeBytes(of: UInt32(0x636f_636f)) { token.replaceSubrange(8..<12, with: $0) }
         withUnsafeBytes(of: number) { token.replaceSubrange(12..<20, with: $0) }
         guard let element = createWithToken(token as CFData)?.takeRetainedValue() else { return nil }
-        AXUIElementSetMessagingTimeout(element, 0.25)
+        AXUIElementSetMessagingTimeout(element, AXElement.timeout)
         return element
     }
 

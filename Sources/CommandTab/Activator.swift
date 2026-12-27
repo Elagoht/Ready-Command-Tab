@@ -14,9 +14,16 @@ struct Activator {
 
     private func activate(_ window: WindowInfo) {
         if window.pid == getpid() { return activateOwn(window) }
-        guard let running = tracker.running(window.pid), let element = tracker.element(of: window.id) else { return }
+        guard let running = tracker.running(window.pid) else { return }
         tracker.markFocused(pid: window.pid, window: window.id)
         if running.isHidden { running.unhide() }
+        guard let element = tracker.element(of: window.id) else {
+            // The app is too busy to raise the window itself. Bringing it forward by window would then stay on
+            // this Space, and would also keep a plain activation from leaving it.
+            if !window.isOnVisibleSpace, running.activate() { return }
+            _ = PrivateAPI.bringForward(pid: window.pid, window: window.id)
+            return
+        }
         let wasBroughtForward = PrivateAPI.bringForward(pid: window.pid, window: window.id)
         if !wasBroughtForward { running.activate() }
         let isMinimized = window.isMinimized

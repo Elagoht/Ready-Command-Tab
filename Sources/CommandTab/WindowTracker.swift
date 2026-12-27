@@ -24,6 +24,11 @@ final class WindowTracker {
         /// Where the next search for windows on other Spaces continues.
         var searchStart: UInt64 = 0
         var searchRounds = 0
+        /// Reads in a row that the app was too busy to answer.
+        var failedReads = 0
+        var isWaitingToRead = false
+        /// Too slow to describe its windows, as while Godot imports a project.
+        var isBusy = false
 
         init(_ running: NSRunningApplication) {
             self.running = running
@@ -110,6 +115,14 @@ final class WindowTracker {
             infos.append(WindowInfo(id: id, pid: window.pid, title: window.title, isMinimized: window.isMinimized,
                                     isOnVisibleSpace: isOnScreen || isAway, lastFocus: window.lastFocus))
             sizes[id] = server[id]?.size ?? window.size
+        }
+        // A busy app cannot describe its windows, but the window server knows the open ones.
+        for row in rows ?? [] where windows[row.id] == nil && Self.canBeWindow(row) && !row.name.isEmpty && open?.contains(row.id) == true {
+            guard let app = apps[row.pid], app.isBusy, !app.ignored.contains(row.id) else { continue }
+            initialRank[row.id] = max(initialRank[row.id] ?? 0, app.lastActive)
+            infos.append(WindowInfo(id: row.id, pid: row.pid, title: row.name, isMinimized: false,
+                                    isOnVisibleSpace: row.isOnScreen, lastFocus: initialRank[row.id] ?? 0))
+            sizes[row.id] = row.size
         }
         return Snapshot(windows: infos, apps: listedApps(candidates, pidsWithWindows: Set(infos.map(\.pid))), sizes: sizes)
     }
@@ -204,6 +217,7 @@ final class WindowTracker {
         guard let app = apps[running.processIdentifier] else { return }
         if !contradictsSwitch(pid: running.processIdentifier, window: nil) { app.lastActive = tick() }
         if !app.isObserved { observe(app, attempt: 0) }
+        app.failedReads = 0
         refresh(app)
     }
 
@@ -303,7 +317,12 @@ final class WindowTracker {
         let candidates = Set(server.filter { Self.canBeWindow($0) && (isHidden || open.contains($0.id)) }.map(\.id))
             .subtracting(known).subtracting(app.ignored)
         app.queue.async { [weak self] in
-            guard let listed = element.windows else { return }
+            let asked = Date()
+            guard let listed = element.windows else {
+                DispatchQueue.main.async { self?.readAgain(pid) }
+                return
+            }
+            let isBusy = Date().timeIntervalSince(asked) > 0.1
             var found = listed.compactMap(WindowSnapshot.init)
             let missing = candidates.subtracting(found.map(\.id))
             let search = Self.search(pid: pid, for: missing, from: start)
@@ -312,6 +331,8 @@ final class WindowTracker {
             let unfound = missing.subtracting(found.map(\.id))
             DispatchQueue.main.async { [found] in
                 guard let self, let app = self.apps[pid] else { return }
+                app.failedReads = 0
+                app.isBusy = isBusy
                 self.finishSearch(app, unfound: unfound, stoppedAt: search.stoppedAt)
                 for window in found { self.store(window, app) }
                 if let focused, self.frontmostPid == pid { self.focus(focused) }
@@ -319,10 +340,25 @@ final class WindowTracker {
         }
     }
 
+    /// Asks a busy app again, ever less often, for about a minute. Using the app starts over.
+    private func readAgain(_ pid: pid_t) {
+        guard let app = apps[pid] else { return }
+        app.isBusy = true
+        guard !app.isWaitingToRead, app.failedReads < 6 else { return }
+        app.isWaitingToRead = true
+        app.failedReads += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 * pow(2, Double(app.failedReads))) { [weak self] in
+            guard let self, let app = self.apps[pid] else { return }
+            app.isWaitingToRead = false
+            self.refresh(app)
+        }
+    }
+
     /// Gives up on windows only after looking everywhere. A search cut short continues soon.
     private func finishSearch(_ app: App, unfound: Set<CGWindowID>, stoppedAt: UInt64?) {
         guard !unfound.isEmpty, let stoppedAt, app.searchRounds < 12 else {
-            app.ignored.formUnion(unfound)
+            // A busy app may answer later, so nothing is settled about these windows.
+            if stoppedAt == nil || !app.isBusy { app.ignored.formUnion(unfound) }
             app.searchStart = 0
             app.searchRounds = 0
             return

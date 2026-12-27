@@ -15,15 +15,20 @@ final class StatusItem: NSObject {
         super.init()
         UserDefaults.standard.register(defaults: [Self.visibleKey: true])
         item.button?.image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: "CommandTab")
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Ayarlar…", action: #selector(showSettings), keyEquivalent: ",").target = self
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "CommandTab'dan Çık", action: #selector(NSApplication.terminate), keyEquivalent: "q")
-        item.menu = menu
+        updateMenu()
         updateVisibility()
         observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateVisibility() }
         }
+    }
+
+    /// Builds the menu in the current language.
+    func updateMenu() {
+        let menu = NSMenu()
+        menu.addItem(withTitle: L("Settings…"), action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: L("Quit CommandTab"), action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        item.menu = menu
     }
 
     private func updateVisibility() {

@@ -19,12 +19,12 @@ struct ShortcutRecorder: View {
                 Button {
                     recording == mode ? stop() : start()
                 } label: {
-                    Text(recording == mode ? "Tuşlara bas…" : shortcut.name).frame(minWidth: 84)
+                    Text(recording == mode ? L("Press keys…") : shortcut.name).frame(minWidth: 84)
                 }
                 .disabled(!tap.isRunning)
-                .help("Değiştirmek için tıkla")
+                .help(L("Click to change"))
             }
-            Toggle("Kısayol açık", isOn: Binding(get: { shortcut != nil }, set: setEnabled))
+            Toggle(L("Shortcut enabled"), isOn: Binding(get: { shortcut != nil }, set: setEnabled))
                 .labelsHidden()
         }
     }
@@ -64,7 +64,7 @@ extension Shortcut {
 
     private static func keyName(_ code: UInt16) -> String {
         let special: [Int: String] = [
-            kVK_Tab: "⇥", kVK_Space: "Boşluk", kVK_Return: "↩", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦", kVK_Escape: "⎋",
+            kVK_Tab: "⇥", kVK_Space: L("Space"), kVK_Return: "↩", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦", kVK_Escape: "⎋",
             kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
             kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
             kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",

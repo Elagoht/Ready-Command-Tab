@@ -99,9 +99,9 @@ struct PreviewSizePicker: View {
 private extension PreviewSize {
     var name: String {
         switch self {
-        case .small: "Küçük"
-        case .medium: "Orta"
-        case .large: "Büyük"
+        case .small: L("Small")
+        case .medium: L("Medium")
+        case .large: L("Large")
         }
     }
 

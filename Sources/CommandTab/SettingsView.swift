@@ -7,10 +7,10 @@ struct SettingsView: View {
 
         var title: String {
             switch self {
-            case .general: "Genel"
-            case .shortcuts: "Kısayollar"
-            case .windows: "Pencereler"
-            case .appearance: "Görünüm"
+            case .general: L("General")
+            case .shortcuts: L("Shortcuts")
+            case .windows: L("Windows")
+            case .appearance: L("Appearance")
             }
         }
 
@@ -99,33 +99,41 @@ struct SettingsView: View {
                         .frame(width: 84, height: 84)
                         .accessibilityHidden(true)
                     Text("CommandTab").font(.title2.bold())
-                    Text("Pencereler arasında hızlı geçiş").foregroundStyle(.secondary)
+                    Text(L("Switch windows fast")).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
             }
             if status.altTabIsRunning {
                 Section {
-                    IconRow(symbol: "exclamationmark.triangle.fill", color: .orange, title: "AltTab açık",
-                            detail: "İkisi aynı kısayolları kullanır, AltTab'dan çık.") { EmptyView() }
+                    IconRow(symbol: "exclamationmark.triangle.fill", color: .orange, title: L("AltTab is running"),
+                            detail: L("Both use the same shortcuts. Quit AltTab.")) { EmptyView() }
                 }
             }
             Section {
-                IconRow(symbol: "power", color: .green, title: "Girişte başlat",
-                        detail: status.loginNeedsApproval ? "Sistem Ayarları > Genel > Giriş Öğeleri bölümünden onayla." : nil) {
-                    Toggle("Girişte başlat", isOn: Binding(get: { status.opensAtLogin }, set: { status.setOpensAtLogin($0) })).labelsHidden()
+                IconRow(symbol: "power", color: .green, title: L("Open at login"),
+                        detail: status.loginNeedsApproval ? L("Approve it in System Settings > General > Login Items.") : nil) {
+                    Toggle(L("Open at login"), isOn: Binding(get: { status.opensAtLogin }, set: { status.setOpensAtLogin($0) })).labelsHidden()
                 }
-                IconRow(symbol: "menubar.rectangle", color: .blue, title: "Menü çubuğunda göster",
-                        detail: "Kapalıyken ayarlar için uygulamayı yeniden aç.") {
-                    Toggle("Menü çubuğunda göster", isOn: $showsMenuIcon).labelsHidden()
+                IconRow(symbol: "menubar.rectangle", color: .blue, title: L("Show in menu bar"),
+                        detail: L("When off, open the app again to see settings.")) {
+                    Toggle(L("Show in menu bar"), isOn: $showsMenuIcon).labelsHidden()
+                }
+                IconRow(symbol: "globe", color: .indigo, title: L("Language")) {
+                    Picker(L("Language"), selection: Binding(get: { Localizer.shared.choice }, set: Localizer.shared.choose)) {
+                        Text(L("System default")).tag(String?.none)
+                        Divider()
+                        ForEach(Localizer.shared.languages, id: \.code) { Text($0.name).tag(String?.some($0.code)) }
+                    }
+                    .labelsHidden()
                 }
             }
-            Section("İzinler") {
+            Section(L("Permissions")) {
                 permission("accessibility", .blue, SystemStatus.accessibilityName, SystemStatus.accessibilityHelp,
                            status.accessibility, status.requestAccessibility)
-                permission("record.circle", .red, "Ekran Kaydı",
-                           status.screenRecording ? "Yalnızca önizlemeler için, yalnızca panel açıkken kullanılır."
-                               : "Yalnızca önizlemeler için. İzinden sonra uygulamayı yeniden aç.",
+                permission("record.circle", .red, L("Screen & System Audio Recording"),
+                           status.screenRecording ? L("Only for previews, and only while the switcher is open.")
+                               : L("Only for previews. Reopen the app after allowing it."),
                            status.screenRecording, status.requestScreenRecording)
             }
         }
@@ -134,9 +142,9 @@ struct SettingsView: View {
     private func permission(_ symbol: String, _ color: Color, _ name: String, _ detail: String, _ isGranted: Bool, _ request: @escaping () -> Void) -> some View {
         IconRow(symbol: symbol, color: color, title: name, detail: detail) {
             if isGranted {
-                Label("Verildi", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label(L("Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else {
-                Button("İzin ver…", action: request)
+                Button(L("Allow…"), action: request)
             }
         }
     }
@@ -147,17 +155,17 @@ struct SettingsView: View {
             Section {
                 ForEach(Mode.allCases, id: \.self) { mode in
                     IconRow(symbol: mode.symbol, color: mode.color, title: mode.name,
-                            detail: conflicts.contains(mode) ? "Bu kısayol başka bir satırla çakışıyor." : mode.detail,
+                            detail: conflicts.contains(mode) ? L("This shortcut conflicts with another one.") : mode.detail,
                             detailStyle: conflicts.contains(mode) ? .orange : .secondary) {
                         ShortcutRecorder(mode: mode, store: store, tap: tap, recording: $recording)
                     }
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Değiştirmek için kısayola tıkla. Panel açıkken ⇧ geri gider, Esc iptal eder. Kısayolda ⌘, ⌥ ya da ⌃ olmalı.")
+                    Text(L("Click a shortcut to change it. While the switcher is open, ⇧ goes back and Esc cancels. A shortcut needs ⌘, ⌥ or ⌃."))
                         .foregroundStyle(.secondary)
                     if !store.settings.shortcutChoices.isEmpty {
-                        Button("Varsayılanlara dön") {
+                        Button(L("Restore Defaults")) {
                             stopRecording()
                             store.settings.shortcutChoices = [:]
                         }
@@ -170,18 +178,18 @@ struct SettingsView: View {
 
     private var windows: some View {
         Form {
-            Section("Penceresi olmayan uygulamalar") {
-                placement("macwindow.on.rectangle", .blue, "Pencere modunda", $store.settings.windowlessInWindowMode)
-                placement("square.grid.2x2.fill", .orange, "Uygulama modunda", $store.settings.windowlessInAppMode)
+            Section(L("Apps without windows")) {
+                placement("macwindow.on.rectangle", .blue, L("In window mode"), $store.settings.windowlessInWindowMode)
+                placement("square.grid.2x2.fill", .orange, L("In app mode"), $store.settings.windowlessInAppMode)
             }
-            Section("Pencere modları") {
-                placement("minus.rectangle.fill", .yellow, "Simge durumundaki pencereler", $store.settings.minimized)
-                placement("eye.slash.fill", .gray, "Gizli uygulamaların pencereleri", $store.settings.hidden)
-                IconRow(symbol: "rectangle.split.3x1.fill", color: .purple, title: "Masaüstleri",
-                        detail: PrivateAPI.spacesAvailable ? nil : "Bu macOS sürümünde diğer masaüstlerindeki pencereler listelenemiyor.") {
-                    Picker("Masaüstleri", selection: $store.settings.spaces) {
-                        Text("Tümü").tag(SpaceScope.all)
-                        Text("Yalnızca görünen").tag(SpaceScope.visible)
+            Section(L("Window modes")) {
+                placement("minus.rectangle.fill", .yellow, L("Minimized windows"), $store.settings.minimized)
+                placement("eye.slash.fill", .gray, L("Windows of hidden apps"), $store.settings.hidden)
+                IconRow(symbol: "rectangle.split.3x1.fill", color: .purple, title: L("Spaces"),
+                        detail: PrivateAPI.spacesAvailable ? nil : L("Windows on other Spaces cannot be listed on this version of macOS.")) {
+                    Picker(L("Spaces"), selection: $store.settings.spaces) {
+                        Text(L("All")).tag(SpaceScope.all)
+                        Text(L("Visible only")).tag(SpaceScope.visible)
                     }
                     .labelsHidden()
                     .disabled(!PrivateAPI.spacesAvailable)
@@ -193,9 +201,9 @@ struct SettingsView: View {
     private func placement(_ symbol: String, _ color: Color, _ title: String, _ value: Binding<Placement>) -> some View {
         IconRow(symbol: symbol, color: color, title: title) {
             Picker(title, selection: value) {
-                Text("Gösterme").tag(Placement.hide)
-                Text("Son kullanım sırasıyla").tag(Placement.recent)
-                Text("Sonda göster").tag(Placement.end)
+                Text(L("Don't show")).tag(Placement.hide)
+                Text(L("By recent use")).tag(Placement.recent)
+                Text(L("At the end")).tag(Placement.end)
             }
             .labelsHidden()
         }
@@ -203,19 +211,19 @@ struct SettingsView: View {
 
     private var appearance: some View {
         Form {
-            Section("Önizleme boyutu") {
+            Section(L("Preview size")) {
                 PreviewSizePicker(selection: $store.settings.previewSize)
             }
-            Section("Cam") {
+            Section(L("Glass")) {
                 HStack(spacing: 10) {
                     IconTile(symbol: "drop.fill", color: .cyan, side: 26)
-                    Text("Matlık")
+                    Text(L("Frost"))
                     Slider(value: $store.settings.glassFrost, in: 0...1) {
-                        Text("Matlık")
+                        Text(L("Frost"))
                     } minimumValueLabel: {
-                        Text("Saydam").foregroundStyle(.secondary)
+                        Text(L("Clear")).foregroundStyle(.secondary)
                     } maximumValueLabel: {
-                        Text("Mat").foregroundStyle(.secondary)
+                        Text(L("Frosted")).foregroundStyle(.secondary)
                     }
                     .labelsHidden()
                     .padding(.leading, 12)
@@ -229,17 +237,17 @@ struct SettingsView: View {
 private extension Mode {
     var name: String {
         switch self {
-        case .windows: "Pencereler"
-        case .activeApp: "Aktif uygulamanın pencereleri"
-        case .apps: "Uygulamalar"
+        case .windows: L("Windows")
+        case .activeApp: L("Windows of the active app")
+        case .apps: L("Apps")
         }
     }
 
     var detail: String {
         switch self {
-        case .windows: "Tüm uygulamaların pencereleri, önizlemeli"
-        case .activeApp: "Yalnızca öndeki uygulama, önizlemeli"
-        case .apps: "Uygulama başına bir ikon"
+        case .windows: L("Windows of all apps, with previews")
+        case .activeApp: L("Only the front app, with previews")
+        case .apps: L("One icon per app")
         }
     }
 

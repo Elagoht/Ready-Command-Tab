@@ -29,13 +29,13 @@ final class SystemStatus {
     static var accessibilityName: String {
         if needsOverride { return "System & App Protection Override" }
         return ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 0, patchVersion: 0))
-            ? "Aygıt Denetimi ve Veri Erişimi" : "Erişilebilirlik"
+            ? L("Device Control and Data Access") : L("Accessibility")
     }
 
     static var accessibilityHelp: String {
-        needsOverride
-            ? "Pencereleri görmek ve kısayollar için gerekli. Açılan sayfada + ile CommandTab'ı ekle ve tüm uygulamalara izin ver; yalnızca seçili uygulamalara izin yetmez."
-            : "Pencereleri görmek ve kısayollar için gerekli."
+        let reason = L("Needed to see windows and to use shortcuts.")
+        guard needsOverride else { return reason }
+        return reason + " " + L("On the page that opens, add CommandTab with + and allow access to all apps. Choosing only some apps is not enough.")
     }
 
     func requestAccessibility() {

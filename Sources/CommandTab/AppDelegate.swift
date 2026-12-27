@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
         statusItem = StatusItem { [weak self] in self?.showSettings() }
+        Localizer.shared.onChange = { [weak self] in
+            guard let self else { return }
+            NSApp.mainMenu = self.makeMenu()
+            self.statusItem?.updateMenu()
+        }
         controller.settings = store.settings
         controller.onClosedWithoutKey = { [weak self] in self?.tap.close() }
         controller.onCheckModifiers = { [weak self] in self?.tap.checkModifiers() }
@@ -78,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: store, status: status, tap: tap)))
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.title = "Genel" // Replaced by the page title as soon as a page is chosen.
+            window.title = L("General") // Replaced by the page title as soon as a page is chosen.
             window.toolbarStyle = .unified
             window.titlebarSeparatorStyle = .automatic
             window.isReleasedWhenClosed = false
@@ -107,13 +112,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             main.addItem(holder)
         }
         submenu("CommandTab", [
-            NSMenuItem(title: "CommandTab'ı Gizle", action: #selector(NSApplication.hide), keyEquivalent: "h"),
+            NSMenuItem(title: L("Hide CommandTab"), action: #selector(NSApplication.hide), keyEquivalent: "h"),
             .separator(),
-            NSMenuItem(title: "CommandTab'dan Çık", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+            NSMenuItem(title: L("Quit CommandTab"), action: #selector(NSApplication.terminate), keyEquivalent: "q"),
         ])
-        submenu("Pencere", [
-            NSMenuItem(title: "Kapat", action: #selector(NSWindow.performClose), keyEquivalent: "w"),
-            NSMenuItem(title: "Simge Durumuna Küçült", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m"),
+        submenu(L("Window"), [
+            NSMenuItem(title: L("Close"), action: #selector(NSWindow.performClose), keyEquivalent: "w"),
+            NSMenuItem(title: L("Minimize"), action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m"),
         ])
         return main
     }

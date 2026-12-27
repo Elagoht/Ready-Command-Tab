@@ -173,7 +173,7 @@ final class SwitcherController {
     }
 
     private func tile(for item: Item, mode: Mode, windowSizes: [CGWindowID: CGSize]) -> Tile {
-        let name = tracker.running(item.pid)?.localizedName ?? ""
+        let name = tracker.face(of: item.pid)?.localizedName ?? ""
         let height = Self.previewHeight(settings.previewSize)
         switch item {
         case .window(let window):
@@ -192,7 +192,7 @@ final class SwitcherController {
     private func icon(_ pid: pid_t) -> CGImage? {
         if let icon = icons[pid] { return icon }
         let side = 192
-        guard let image = tracker.running(pid)?.icon,
+        guard let image = tracker.face(of: pid)?.icon,
               let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         NSGraphicsContext.saveGraphicsState()

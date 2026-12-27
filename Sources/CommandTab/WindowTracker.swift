@@ -75,14 +75,15 @@ final class WindowTracker {
                 }
             })
         }
-        observe(NSWorkspace.didLaunchApplicationNotification) { $0.add($1) }
+        observe(NSWorkspace.didLaunchApplicationNotification) { if $1.activationPolicy == .regular { $0.add($1) } }
         observe(NSWorkspace.didTerminateApplicationNotification) { $0.remove($1.processIdentifier) }
         observe(NSWorkspace.didActivateApplicationNotification) { $0.activated($1) }
         tokens.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshAll() }
         })
 
-        for running in NSWorkspace.shared.runningApplications { add(running) }
+        for running in NSWorkspace.shared.runningApplications where running.activationPolicy == .regular { add(running) }
+        addBackgroundApps(server: server, open: PrivateAPI.openWindows())
         for app in apps.values {
             app.lastActive = server.first { $0.pid == app.running.processIdentifier }.flatMap { initialRank[$0.id] } ?? 0
         }
@@ -96,7 +97,9 @@ final class WindowTracker {
         if rows != nil {
             for id in windows.keys where server[id] == nil { drop(id) }
         }
-        updateOpenState(server: rows ?? [], open: PrivateAPI.openWindows())
+        let open = PrivateAPI.openWindows()
+        updateOpenState(server: rows ?? [], open: open)
+        addBackgroundApps(server: rows ?? [], open: open)
         var infos: [WindowInfo] = []
         var sizes: [CGWindowID: CGSize] = [:]
         for (id, window) in windows {
@@ -108,10 +111,21 @@ final class WindowTracker {
                                     isOnVisibleSpace: isOnScreen || isAway, lastFocus: window.lastFocus))
             sizes[id] = server[id]?.size ?? window.size
         }
-        let appInfos = apps.values.filter { $0.running.activationPolicy == .regular }.map {
-            AppInfo(pid: $0.running.processIdentifier, name: $0.running.localizedName ?? "", isHidden: $0.running.isHidden, lastActive: $0.lastActive)
+        return Snapshot(windows: infos, apps: listedApps(candidates, pidsWithWindows: Set(infos.map(\.pid))), sizes: sizes)
+    }
+
+    private var candidates: [AppCandidate] {
+        apps.map { pid, app in
+            AppCandidate(info: AppInfo(pid: pid, name: app.running.localizedName ?? "", isHidden: app.running.isHidden, lastActive: app.lastActive),
+                         bundleID: app.running.bundleIdentifier, isRegular: app.running.activationPolicy == .regular)
         }
-        return Snapshot(windows: infos, apps: appInfos, sizes: sizes)
+    }
+
+    /// The app whose name and icon stand for this process: itself, or the app it is a helper of.
+    func face(of pid: pid_t) -> NSRunningApplication? {
+        guard let app = apps[pid], app.running.activationPolicy != .regular else { return running(pid) }
+        let all = candidates
+        return all.first { $0.info.pid == pid }.flatMap { owner(of: $0, in: all) }.flatMap { running($0.info.pid) } ?? app.running
     }
 
     func running(_ pid: pid_t) -> NSRunningApplication? { apps[pid]?.running }
@@ -159,10 +173,24 @@ final class WindowTracker {
 
     private func add(_ running: NSRunningApplication) {
         let pid = running.processIdentifier
-        guard apps[pid] == nil, running.activationPolicy == .regular else { return }
+        // This app is listed only while its settings are open, when it is a regular one.
+        guard apps[pid] == nil, running.activationPolicy == .regular || (running.activationPolicy == .accessory && pid != getpid()) else { return }
         let app = App(running)
         apps[pid] = app // An app that opens in the background stays last until it is used.
         observe(app, attempt: 0)
+    }
+
+    /// Apps without a Dock icon matter only once they show a window, such as Steam's, which belong to its helper.
+    private func addBackgroundApps(server: [ServerWindow], open: Set<CGWindowID>?) {
+        guard let open else { return }
+        let pids = Set(server.filter { apps[$0.pid] == nil && Self.canBeWindow($0) && open.contains($0.id) }.map(\.pid))
+        for pid in pids {
+            if let running = NSRunningApplication(processIdentifier: pid) { add(running) }
+        }
+    }
+
+    private static func canBeWindow(_ window: ServerWindow) -> Bool {
+        window.layer == 0 && window.size.width >= 100 && window.size.height >= 50
     }
 
     private func remove(_ pid: pid_t) {
@@ -172,7 +200,7 @@ final class WindowTracker {
     }
 
     private func activated(_ running: NSRunningApplication) {
-        add(running) // It may have been a background app until now.
+        add(running) // It may be a background app that is about to show a window.
         guard let app = apps[running.processIdentifier] else { return }
         if !contradictsSwitch(pid: running.processIdentifier, window: nil) { app.lastActive = tick() }
         if !app.isObserved { observe(app, attempt: 0) }
@@ -241,6 +269,7 @@ final class WindowTracker {
         guard let rows = ServerWindow.all() else { return }
         let open = PrivateAPI.openWindows()
         updateOpenState(server: rows, open: open)
+        addBackgroundApps(server: rows, open: open)
         let server = Dictionary(grouping: rows, by: \.pid)
         for app in apps.values {
             if !app.isObserved { observe(app, attempt: 0) }
@@ -271,7 +300,7 @@ final class WindowTracker {
         let isHidden = app.running.isHidden
         app.ignored.formIntersection(server.map(\.id))
         let start = app.searchStart
-        let candidates = Set(server.filter { $0.layer == 0 && $0.size.width >= 100 && $0.size.height >= 50 && (isHidden || open.contains($0.id)) }.map(\.id))
+        let candidates = Set(server.filter { Self.canBeWindow($0) && (isHidden || open.contains($0.id)) }.map(\.id))
             .subtracting(known).subtracting(app.ignored)
         app.queue.async { [weak self] in
             guard let listed = element.windows else { return }

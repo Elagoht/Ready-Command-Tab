@@ -21,6 +21,7 @@ final class SwitcherPanel {
     private var views: [ItemView] = []
     private var count = 0
     private var selected: Int?
+    private var pointer = PointerGate(at: .zero)
     private static let margin: CGFloat = 22
 
     var isVisible: Bool { panel.isVisible }
@@ -74,7 +75,7 @@ final class SwitcherPanel {
         content.addSubview(selection)
 
         content.onMove = { [weak self] point in
-            if let self, let index = self.index(at: point), index != self.selected { self.onHover(index) }
+            if let self, self.pointer.allows(NSEvent.mouseLocation), let index = self.index(at: point), index != self.selected { self.onHover(index) }
         }
         content.onClick = { [weak self] point in
             if let self, let index = self.index(at: point) { self.onClick(index) }
@@ -82,6 +83,7 @@ final class SwitcherPanel {
     }
 
     func present(_ tiles: [Tile], selected: Int?) {
+        if !panel.isVisible { pointer = PointerGate(at: NSEvent.mouseLocation) }
         layOut(tiles, selected: selected)
         if panel.isVisible { panel.displayIfNeeded() } else { panel.makeKeyAndOrderFront(nil) }
         CATransaction.flush()

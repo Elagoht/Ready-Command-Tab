@@ -51,8 +51,9 @@ nonisolated struct AXElement: @unchecked Sendable {
         AXUIElementSetAttributeValue(raw, name as CFString, flag as CFBoolean)
     }
 
-    func raise() {
+    func bringToFront() {
         AXUIElementPerformAction(raw, kAXRaiseAction as CFString)
+        set(kAXMainAttribute, true)
     }
 }
 
@@ -63,6 +64,12 @@ nonisolated struct WindowSnapshot: Sendable {
     let title: String
     let isMinimized: Bool
     let size: CGSize
+
+    /// Whether the app answered that this is something else than a window for the user.
+    static func isRejected(_ element: AXElement) -> Bool {
+        guard WindowSnapshot(element) == nil, let role = element.string(kAXRoleAttribute) else { return false }
+        return role == kAXWindowRole && element.string(kAXSubroleAttribute) != nil
+    }
 
     /// Nil for anything that is not a real window: sheets, popovers, palettes, the Finder desktop.
     init?(_ element: AXElement) {

@@ -13,14 +13,17 @@ final class WindowTracker {
 
     private final class App {
         let running: NSRunningApplication
+        let pid: pid_t
         let element: AXElement
         let queue: DispatchQueue
         var observer: AXObserver?
         var isObserved = false
         var isRegistering = false
         var lastActive: UInt64 = 0
-        /// Server windows that turned out not to be real windows.
+        /// Server windows not worth another search.
         var ignored: Set<CGWindowID> = []
+        /// Server windows that turned out not to be real windows.
+        var rejected: Set<CGWindowID> = []
         /// Where the next search for windows on other Spaces continues.
         var searchStart: UInt64 = 0
         var searchRounds = 0
@@ -32,8 +35,9 @@ final class WindowTracker {
 
         init(_ running: NSRunningApplication) {
             self.running = running
-            element = .app(running.processIdentifier)
-            queue = DispatchQueue(label: "CommandTab.AX.\(running.processIdentifier)", qos: .userInitiated, target: .global(qos: .userInitiated))
+            pid = running.pid
+            element = .app(pid)
+            queue = DispatchQueue(label: "CommandTab.AX.\(pid)", qos: .userInitiated, target: .global(qos: .userInitiated))
         }
     }
 
@@ -58,12 +62,13 @@ final class WindowTracker {
     /// Initial stacking order; replaced by real focus times as windows are used.
     private var initialRank: [CGWindowID: UInt64] = [:]
     private var tokens: [NSObjectProtocol] = []
+    private var wanted: (window: CGWindowID, until: Date)?
     private var titlesToRead: Set<CGWindowID> = []
 
     /// A window went away. The panel uses it to drop the tile, the cache to drop the image.
     var onWindowClosed: (CGWindowID) -> Void = { _ in }
 
-    var frontmostPid: pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    var frontmostPid: pid_t? { NSWorkspace.shared.frontmostApplication?.pid }
 
     func start() {
         guard tokens.isEmpty else { return }
@@ -81,7 +86,7 @@ final class WindowTracker {
             })
         }
         observe(NSWorkspace.didLaunchApplicationNotification) { if $1.activationPolicy == .regular { $0.add($1) } }
-        observe(NSWorkspace.didTerminateApplicationNotification) { $0.remove($1.processIdentifier) }
+        observe(NSWorkspace.didTerminateApplicationNotification) { $0.remove($1) }
         observe(NSWorkspace.didActivateApplicationNotification) { $0.activated($1) }
         tokens.append(center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshAll() }
@@ -90,7 +95,7 @@ final class WindowTracker {
         for running in NSWorkspace.shared.runningApplications where running.activationPolicy == .regular { add(running) }
         addBackgroundApps(server: server, open: PrivateAPI.openWindows())
         for app in apps.values {
-            app.lastActive = server.first { $0.pid == app.running.processIdentifier }.flatMap { initialRank[$0.id] } ?? 0
+            app.lastActive = server.first { $0.pid == app.pid }.flatMap { initialRank[$0.id] } ?? 0
         }
         if let front = frontmostPid { apps[front]?.lastActive = tick() }
     }
@@ -116,9 +121,12 @@ final class WindowTracker {
                                     isOnVisibleSpace: isOnScreen || isAway, lastFocus: window.lastFocus))
             sizes[id] = server[id]?.size ?? window.size
         }
-        // A busy app cannot describe its windows, but the window server knows the open ones.
+        // The window server also knows windows their app cannot describe: those of a busy app, and those on a
+        // Space not visited yet, which macOS keeps from us until then.
         for row in rows ?? [] where windows[row.id] == nil && Self.canBeWindow(row) && !row.name.isEmpty && open?.contains(row.id) == true {
-            guard let app = apps[row.pid], app.isBusy, !app.ignored.contains(row.id) else { continue }
+            guard let app = apps[row.pid], !app.rejected.contains(row.id), app.running.activationPolicy == .regular else { continue }
+            let isUnvisited = app.ignored.contains(row.id) && !row.isOnScreen && row.size.width >= 200 && row.size.height >= 150
+            guard isUnvisited || (app.isBusy && !app.ignored.contains(row.id)) else { continue }
             initialRank[row.id] = max(initialRank[row.id] ?? 0, app.lastActive)
             infos.append(WindowInfo(id: row.id, pid: row.pid, title: row.name, isMinimized: false,
                                     isOnVisibleSpace: row.isOnScreen, lastFocus: initialRank[row.id] ?? 0))
@@ -149,6 +157,9 @@ final class WindowTracker {
     }
 
     func element(of window: CGWindowID) -> AXElement? { windows[window]?.element }
+
+    /// Raises a window as soon as its app describes it, unless that takes too long to still be wanted.
+    func raiseWhenKnown(_ window: CGWindowID) { wanted = (window, Date().addingTimeInterval(3)) }
 
     /// Records a switch right away; the system's own event can arrive after the next key press.
     func markFocused(pid: pid_t, window: CGWindowID?) {
@@ -185,7 +196,7 @@ final class WindowTracker {
     // MARK: - Apps
 
     private func add(_ running: NSRunningApplication) {
-        let pid = running.processIdentifier
+        let pid = running.pid
         // This app is listed only while its settings are open, when it is a regular one.
         guard apps[pid] == nil, running.activationPolicy == .regular || (running.activationPolicy == .accessory && pid != getpid()) else { return }
         let app = App(running)
@@ -206,16 +217,18 @@ final class WindowTracker {
         window.layer == 0 && window.size.width >= 100 && window.size.height >= 50
     }
 
-    private func remove(_ pid: pid_t) {
-        guard let app = apps.removeValue(forKey: pid) else { return }
+    private func remove(_ running: NSRunningApplication) {
+        // A finished process can no longer be looked up, so compare the apps.
+        guard let pid = apps.first(where: { $0.value.running == running })?.key, let app = apps.removeValue(forKey: pid) else { return }
         if let observer = app.observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes) }
         for (id, window) in windows where window.pid == pid { drop(id) }
     }
 
     private func activated(_ running: NSRunningApplication) {
+        let pid = running.pid
         add(running) // It may be a background app that is about to show a window.
-        guard let app = apps[running.processIdentifier] else { return }
-        if !contradictsSwitch(pid: running.processIdentifier, window: nil) { app.lastActive = tick() }
+        guard let app = apps[pid] else { return }
+        if !contradictsSwitch(pid: pid, window: nil) { app.lastActive = tick() }
         if !app.isObserved { observe(app, attempt: 0) }
         app.failedReads = 0
         refresh(app)
@@ -224,7 +237,7 @@ final class WindowTracker {
     private func observe(_ app: App, attempt: Int) {
         guard attempt > 0 || !app.isRegistering else { return }
         app.isRegistering = true
-        let pid = app.running.processIdentifier
+        let pid = app.pid
         if app.observer == nil {
             var observer: AXObserver?
             AXObserverCreate(pid, { _, element, name, info in
@@ -287,12 +300,12 @@ final class WindowTracker {
         let server = Dictionary(grouping: rows, by: \.pid)
         for app in apps.values {
             if !app.isObserved { observe(app, attempt: 0) }
-            refresh(app, server: server[app.running.processIdentifier] ?? [], open: open ?? [])
+            refresh(app, server: server[app.pid] ?? [], open: open ?? [])
         }
     }
 
     private func refresh(_ app: App) {
-        let pid = app.running.processIdentifier
+        let pid = app.pid
         guard let rows = ServerWindow.all() else { return }
         let open = PrivateAPI.openWindows()
         updateOpenState(server: rows, open: open)
@@ -308,11 +321,12 @@ final class WindowTracker {
 
     /// Reads the app's windows and its focused window; searches other Spaces only for unknown ones.
     private func refresh(_ app: App, server: [ServerWindow], open: Set<CGWindowID>) {
-        let pid = app.running.processIdentifier
+        let pid = app.pid
         let element = app.element
         let known = Set(windows.filter { $0.value.pid == pid }.keys)
         let isHidden = app.running.isHidden
         app.ignored.formIntersection(server.map(\.id))
+        app.rejected.formIntersection(server.map(\.id))
         let start = app.searchStart
         let candidates = Set(server.filter { Self.canBeWindow($0) && (isHidden || open.contains($0.id)) }.map(\.id))
             .subtracting(known).subtracting(app.ignored)
@@ -324,15 +338,19 @@ final class WindowTracker {
             }
             let isBusy = Date().timeIntervalSince(asked) > 0.1
             var found = listed.compactMap(WindowSnapshot.init)
+            var rejected = Set(listed.filter { element in !found.contains { CFEqual($0.element.raw, element.raw) } && WindowSnapshot.isRejected(element) }
+                .compactMap(\.windowID))
             let missing = candidates.subtracting(found.map(\.id))
             let search = Self.search(pid: pid, for: missing, from: start)
             found += search.found
+            rejected.formUnion(search.rejected)
             let focused = element.element(kAXFocusedWindowAttribute)?.windowID
             let unfound = missing.subtracting(found.map(\.id))
-            DispatchQueue.main.async { [found] in
+            DispatchQueue.main.async { [found, rejected] in
                 guard let self, let app = self.apps[pid] else { return }
                 app.failedReads = 0
                 app.isBusy = isBusy
+                app.rejected.formUnion(rejected)
                 self.finishSearch(app, unfound: unfound, stoppedAt: search.stoppedAt)
                 for window in found { self.store(window, app) }
                 if let focused, self.frontmostPid == pid { self.focus(focused) }
@@ -365,28 +383,33 @@ final class WindowTracker {
         }
         app.searchStart = stoppedAt
         app.searchRounds += 1
-        let pid = app.running.processIdentifier
+        let pid = app.pid
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             if let self, let app = self.apps[pid] { self.refresh(app) }
         }
     }
 
     /// `stoppedAt` is nil once the whole range has been covered.
-    private nonisolated static func search(pid: pid_t, for missing: Set<CGWindowID>, from start: UInt64) -> (found: [WindowSnapshot], stoppedAt: UInt64?) {
+    private nonisolated static func search(pid: pid_t, for missing: Set<CGWindowID>, from start: UInt64) -> (found: [WindowSnapshot], rejected: Set<CGWindowID>, stoppedAt: UInt64?) {
         var missing = missing
         var found: [WindowSnapshot] = []
+        var rejected: Set<CGWindowID> = []
         var number = start
         let deadline = Date().addingTimeInterval(0.3)
         while !missing.isEmpty, number < 20_000 {
-            if Date() >= deadline { return (found, number) }
+            if Date() >= deadline { return (found, rejected, number) }
             defer { number += 1 }
             guard let raw = PrivateAPI.element(pid: pid, number: number) else { continue }
             let element = AXElement(raw: raw)
-            guard let id = element.windowID, missing.contains(id), let window = Self.enclosingWindow(of: element, id: id) else { continue }
+            guard let id = element.windowID, missing.contains(id) else { continue }
+            guard let window = Self.enclosingWindow(of: element, id: id) else {
+                if WindowSnapshot.isRejected(element) { rejected.insert(id) }
+                continue
+            }
             missing.remove(id)
             found.append(window)
         }
-        return (found, nil)
+        return (found, rejected, nil)
     }
 
     /// The window's own element is often unreachable by number, but its buttons are, and they know their window.
@@ -398,8 +421,13 @@ final class WindowTracker {
     }
 
     private func store(_ snapshot: WindowSnapshot, _ app: App) {
-        let pid = app.running.processIdentifier
+        let pid = app.pid
         app.ignored.remove(snapshot.id)
+        app.rejected.remove(snapshot.id)
+        if let wanted, wanted.window == snapshot.id {
+            self.wanted = nil
+            if Date() < wanted.until { app.queue.async { snapshot.element.bringToFront() } }
+        }
         let old = windows[snapshot.id]
         if old?.isObserved != true, let observer = app.observer {
             let registration = Registration(observer: observer, element: snapshot.element, info: Unmanaged.passUnretained(self).toOpaque())
@@ -433,7 +461,9 @@ final class WindowTracker {
         if name == kAXUIElementDestroyedNotification {
             // A destroyed element no longer knows its window number.
             if let (id, window) = windows.first(where: { CFEqual($0.value.element.raw, element.raw) }) {
-                apps[window.pid]?.ignored.insert(id) // Some apps keep closed windows; do not find it again.
+                // Some apps keep closed windows; do not find it again.
+                apps[window.pid]?.ignored.insert(id)
+                apps[window.pid]?.rejected.insert(id)
                 drop(id)
             }
             return

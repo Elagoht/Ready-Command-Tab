@@ -39,3 +39,9 @@ swift test
 ```
 
 Saf mantık `Sources/CommandTabCore` içinde ve testlidir. macOS ile konuşan kod `Sources/CommandTab` içindedir, belgelenmemiş çağrıların hepsi `PrivateAPI.swift` dosyasındadır.
+
+## Lisans
+
+Copyright (C) 2026 Furkan Baytekin
+
+[GPL-3.0](LICENSE): kullanabilir, değiştirebilir ve dağıtabilirsin. Dağıttığın sürümün kodunu da aynı lisansla açman gerekir.

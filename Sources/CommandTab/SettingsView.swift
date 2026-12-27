@@ -121,7 +121,7 @@ struct SettingsView: View {
                 }
             }
             Section("İzinler") {
-                permission("accessibility", .blue, "Erişilebilirlik", "Pencereleri görmek ve kısayollar için gerekli.",
+                permission("accessibility", .blue, SystemStatus.accessibilityName, SystemStatus.accessibilityHelp,
                            status.accessibility, status.requestAccessibility)
                 permission("record.circle", .red, "Ekran Kaydı",
                            status.screenRecording ? "Yalnızca önizlemeler için, yalnızca panel açıkken kullanılır."

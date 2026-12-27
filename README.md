@@ -21,7 +21,7 @@ open /Applications/CommandTab.app
 ```
 
 İlk açılışta iki izin istenir:
-- **Erişilebilirlik:** zorunlu.
+- **Erişilebilirlik:** zorunlu. macOS 27.0–27.2'de adı "Aygıt Denetimi ve Veri Erişimi", 27.3'ten itibaren "System & App Protection Override". 27.3'te CommandTab'ı + ile kendin ekle ve tüm uygulamalara izin ver.
 - **Ekran Kaydı:** yalnızca önizlemeler için. Verilmezse ikonlar gösterilir. İzinden sonra uygulamayı yeniden aç.
 
 Betik, varsa "Apple Development" kimliğiyle imzalar. Kimlik değişirse macOS izinleri yeniden ister. Başka kimlik için `SIGN_ID` kullan.

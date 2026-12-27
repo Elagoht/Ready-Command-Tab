@@ -14,14 +14,37 @@ final class SystemStatus {
     init() { refresh() }
 
     func refresh() {
-        accessibility = AXIsProcessTrusted()
+        // Since macOS 27.3 the first is also true for access to a few chosen apps, which is not enough.
+        accessibility = AXIsProcessTrusted() && (!Self.needsOverride || CGPreflightPostEventAccess())
         screenRecording = WindowCapture.isAllowed
         opensAtLogin = SMAppService.mainApp.status == .enabled
         loginNeedsApproval = SMAppService.mainApp.status == .requiresApproval
         altTabIsRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.lwouis.alt-tab-macos").isEmpty
     }
 
+    /// macOS 27.3 moved apps like this one out of Accessibility, and no longer shows them a prompt.
+    private static let needsOverride = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+
+    /// What System Settings calls the permission on this version of macOS.
+    static var accessibilityName: String {
+        if needsOverride { return "System & App Protection Override" }
+        return ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 0, patchVersion: 0))
+            ? "Aygıt Denetimi ve Veri Erişimi" : "Erişilebilirlik"
+    }
+
+    static var accessibilityHelp: String {
+        needsOverride
+            ? "Pencereleri görmek ve kısayollar için gerekli. Açılan sayfada + ile CommandTab'ı ekle ve tüm uygulamalara izin ver; yalnızca seçili uygulamalara izin yetmez."
+            : "Pencereleri görmek ve kısayollar için gerekli."
+    }
+
     func requestAccessibility() {
+        if Self.needsOverride {
+            // Asking puts the app in the page's list of recent requests.
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+            return
+        }
         guard isFirstRequest("askedAccessibility") else { return open("Privacy_Accessibility") }
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
